@@ -41,8 +41,12 @@ class GrafanaService:
                 self._connected = True
                 logger.info(f"Grafana connected: {self._base_url} v{self._version}")
                 return True
-            logger.warning(f"Grafana health check failed: HTTP {resp.status_code}")
+            logger.warning(f"Grafana health check failed: HTTP {resp.status_code} — verify GRAFANA_URL (got {self._base_url})")
             self._connected = False
+            return False
+        except requests.ConnectionError as e:
+            self._connected = False
+            logger.info("Grafana connection failed: %s — verify GRAFANA_URL", e)
             return False
         except requests.RequestException as e:
             self._connected = False
