@@ -18,6 +18,11 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
+      const data = error.response.data;
+      const errorCode = data?.error_code;
+      if (errorCode === 'GITHUB_TOKEN_INVALID') {
+        return Promise.reject(error);
+      }
       clearAuthStorage();
       window.location.href = '/login';
     }

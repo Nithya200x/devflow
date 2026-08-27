@@ -15,7 +15,7 @@ def create_ai_provider() -> AIProvider:
 
     if provider == "groq":
         key = current_app.config.get("GROQ_API_KEY", "")
-        model = current_app.config.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+        model = current_app.config.get("GROQ_MODEL", "llama-3.1-8b-instant")
         timeout = current_app.config.get("AI_TIMEOUT", 120)
         if not key:
             logger.warning("GROQ_API_KEY is not set; Groq provider will not authenticate")

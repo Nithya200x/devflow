@@ -90,12 +90,44 @@ class GrafanaService:
                     "latency_ms": round(elapsed, 2),
                     "error": None,
                 }
+            if resp.status_code == 401:
+                return {
+                    "status": "auth_failed",
+                    "connected": False,
+                    "version": "",
+                    "latency_ms": round(elapsed, 2),
+                    "error": "Grafana authentication failed (invalid API key or credentials)",
+                }
+            if resp.status_code == 403:
+                return {
+                    "status": "forbidden",
+                    "connected": False,
+                    "version": "",
+                    "latency_ms": round(elapsed, 2),
+                    "error": "Grafana access forbidden (insufficient permissions)",
+                }
+            if resp.status_code == 404:
+                return {
+                    "status": "not_found",
+                    "connected": False,
+                    "version": "",
+                    "latency_ms": round(elapsed, 2),
+                    "error": f"Grafana health endpoint not found at {self._base_url}/api/health — check GRAFANA_URL",
+                }
             return {
                 "status": "connection_failed",
                 "connected": False,
                 "version": "",
                 "latency_ms": round(elapsed, 2),
                 "error": f"HTTP {resp.status_code}",
+            }
+        except requests.ConnectionError:
+            return {
+                "status": "connection_failed",
+                "connected": False,
+                "version": "",
+                "latency_ms": 0,
+                "error": f"Cannot connect to Grafana at {self._base_url} — check GRAFANA_URL",
             }
         except requests.RequestException as e:
             return {

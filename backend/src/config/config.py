@@ -101,7 +101,7 @@ class Config:
     OLLAMA_URL = os.getenv("OLLAMA_URL", "")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-    GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+    GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
     ALERTMANAGER_URL = os.getenv("ALERTMANAGER_URL", "")
     AI_PROVIDER = os.getenv("AI_PROVIDER", "").lower()
     AI_TIMEOUT = int(os.getenv("AI_TIMEOUT", "60"))

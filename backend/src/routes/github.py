@@ -121,7 +121,7 @@ def list_github_repos():
     try:
         data = gh.get_repos()
     except PermissionError as e:
-        return jsonify({"msg": str(e)}), 401
+        return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"Failed to fetch repos: {e}")
         return jsonify({"msg": "Failed to fetch repositories from GitHub."}), 502
@@ -140,6 +140,8 @@ def search_repos():
         return err, status
     try:
         data = gh._get("/search/repositories", params={"q": query, "per_page": 20})
+    except PermissionError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"GitHub search failed: {e}")
         return jsonify({"msg": "Search failed."}), 502
@@ -199,7 +201,7 @@ def connect_repo():
     except FileNotFoundError:
         return jsonify({"msg": f"Repository {owner}/{name} not found."}), 404
     except PermissionError as e:
-        return jsonify({"msg": str(e)}), 401
+        return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"Failed to connect repo: {e}")
         return jsonify({"msg": "Failed to fetch repository from GitHub."}), 502
@@ -461,6 +463,8 @@ def repo_commits(repo_id):
     branch = request.args.get("branch", repo.default_branch)
     try:
         data = gh.get_commits(repo.owner, repo.name, sha=branch)
+    except PermissionError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"Failed to fetch commits: {e}")
         return jsonify({"msg": "Failed to fetch commits."}), 502
@@ -494,6 +498,8 @@ def repo_branches(repo_id):
 
     try:
         data = gh.get_branches(repo.owner, repo.name)
+    except PermissionError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"Failed to fetch branches: {e}")
         return jsonify({"msg": "Failed to fetch branches."}), 502
@@ -529,6 +535,8 @@ def repo_pulls(repo_id):
     state = request.args.get("state", "all")
     try:
         data = gh.get_pull_requests(repo.owner, repo.name, state=state)
+    except PermissionError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"Failed to fetch PRs: {e}")
         return jsonify({"msg": "Failed to fetch pull requests."}), 502
@@ -567,6 +575,8 @@ def repo_contributors(repo_id):
 
     try:
         data = gh.get_contributors(repo.owner, repo.name)
+    except PermissionError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"Failed to fetch contributors: {e}")
         return jsonify({"msg": "Failed to fetch contributors."}), 502
@@ -614,6 +624,8 @@ def dashboard_summary():
                     open_prs += len(prs)
                 except Exception as e:
                     logger.warning("Failed to get PR count for %s/%s: %s", r.owner, r.name, e)
+        except PermissionError as e:
+            return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
         except Exception as e:
             logger.warning("Dashboard aggregate error: %s", e)
 

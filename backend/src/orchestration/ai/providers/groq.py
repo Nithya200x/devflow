@@ -13,11 +13,19 @@ RATE_LIMIT_RETRIES = 3
 RATE_LIMIT_BACKOFFS = [5, 15, 30]
 
 
+FALLBACK_MODELS = [
+    "llama-3.1-8b-instant",
+    "llama-3.3-70b-versatile",
+    "llama-3.1-70b-versatile",
+    "mixtral-8x7b-32768",
+]
+
+
 class GroqProvider(AIProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = "llama-3.3-70b-versatile",
+        model: str = "llama-3.1-8b-instant",
         timeout: int = 120,
     ):
         self._api_key = api_key
@@ -76,6 +84,16 @@ class GroqProvider(AIProvider):
                     use_json_mode = False
                     continue
 
+                if resp.status_code == 404:
+                    logger.warning("Groq model %s not found (404); attempting fallback", self._model)
+                    if self._try_fallback_model(headers, payload, t):
+                        return payload.get("_fallback_result")
+                    return None
+
+                if resp.status_code == 401:
+                    logger.error("Groq API key is invalid or unauthorized")
+                    return None
+
                 if resp.status_code == 429:
                     rate_limit_attempts += 1
                     if rate_limit_attempts <= RATE_LIMIT_RETRIES:
@@ -111,3 +129,32 @@ class GroqProvider(AIProvider):
                 return None
 
         return None
+
+    def _try_fallback_model(self, headers: dict, payload: dict, timeout: int) -> bool:
+        """Try fallback models if the primary model returns 404. Returns True if a fallback succeeded."""
+        for fallback in FALLBACK_MODELS:
+            if fallback == self._model:
+                continue
+            logger.info("Trying Groq fallback model: %s", fallback)
+            test_payload = {k: v for k, v in payload.items() if k != "_fallback_result"}
+            test_payload["model"] = fallback
+            try:
+                resp = requests.post(
+                    f"{self._api_base}/chat/completions",
+                    headers=headers,
+                    json=test_payload,
+                    timeout=timeout,
+                )
+                if resp.status_code == 200:
+                    body = resp.json()
+                    content = body["choices"][0]["message"]["content"]
+                    payload["_fallback_result"] = json.loads(content)
+                    self._model = fallback
+                    logger.info("Groq fallback model %s succeeded", fallback)
+                    return True
+                if resp.status_code == 429:
+                    logger.warning("Groq fallback model %s rate limited", fallback)
+                    return False
+            except Exception as e:
+                logger.debug("Groq fallback model %s failed: %s", fallback, e)
+        return False
