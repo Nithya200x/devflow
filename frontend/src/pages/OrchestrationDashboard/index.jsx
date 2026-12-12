@@ -18,7 +18,7 @@ export default function OrchestrationDashboard() {
     try {
       const [statsData, incidentsData] = await Promise.all([
         orchestrationService.getOrchestrationDashboard(),
-        orchestrationService.getIncidents({ status: 'open' }),
+        orchestrationService.getIncidents(),
       ]);
       setStats(statsData);
       setIncidents(Array.isArray(incidentsData) ? incidentsData : []);

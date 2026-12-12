@@ -393,7 +393,7 @@ export default function DeploymentCenter() {
             ) : logs.length === 0 ? (
               <div style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>No logs available for this deployment.</div>
             ) : (
-              logs.filter(l => !logSearch || l.message.toLowerCase().includes(logSearch.toLowerCase()) || l.stage.toLowerCase().includes(logSearch.toLowerCase()))
+              logs.filter(l => !logSearch || (l.message || '').toLowerCase().includes(logSearch.toLowerCase()) || (l.stage || '').toLowerCase().includes(logSearch.toLowerCase()))
                 .map((log, i) => (
                   <div key={i} className={`terminal-line ${log.message.includes('error') || log.message.includes('failed') ? 'terminal-error' : log.message.includes('warn') ? 'terminal-warn' : 'terminal-info'}`}>
                     <span style={{ color: '#64748b', marginRight: '0.5rem' }}>[{log.stage}]</span>

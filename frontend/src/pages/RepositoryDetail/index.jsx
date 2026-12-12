@@ -349,25 +349,6 @@ export default function RepositoryDetail() {
               </div>
             )}
           </div>
-
-          {/* Latest Release */}
-          {repo.latest_release_tag && (
-            <div className="glass-panel" style={{ marginBottom: '1.5rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <FiTag size={16} /> Latest Release
-                </h3>
-              </div>
-              <div className="activity-item">
-                <div className="activity-icon"><FiTag size={14} style={{ color: 'var(--accent-color)' }} /></div>
-                <div className="activity-content">
-                  <a href={repo.latest_release_url} target="_blank" rel="noopener noreferrer" className="activity-text" style={{ color: 'var(--accent-color)' }}>
-                    {repo.latest_release_tag}
-                  </a>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

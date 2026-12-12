@@ -32,12 +32,6 @@ export default function AnalyticsDashboard() {
   if (error) return <NetworkError error={error} onRetry={fetchData} />;
   if (!data) return null;
 
-  const healthData = data.healthBreakdown ? Object.entries(data.healthBreakdown).map(([name, connected]) => ({
-    name: name.charAt(0).toUpperCase() + name.slice(1),
-    value: connected ? 1 : 0,
-    status: connected ? 'Healthy' : 'Unhealthy',
-  })) : [];
-
   return (
     <div>
       <div className="page-header">

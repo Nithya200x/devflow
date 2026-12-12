@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   FiGitBranch, FiStar, FiCode, FiExternalLink, FiCpu, FiServer,
   FiBox, FiActivity, FiAlertTriangle, FiCheckCircle, FiX, FiArrowUp,
@@ -7,6 +7,7 @@ import {
   FiRefreshCw, FiGithub, FiGlobe, FiPlus
 } from 'react-icons/fi';
 import * as projectService from '../../services/projectService';
+import * as deploymentService from '../../services/deploymentService';
 import { getMetricsSummary } from '../../services/metricsService';
 import * as pipelineService from '../../services/pipelineService';
 import { getHealthScore } from '../../services/repositoryHealthService';
@@ -47,12 +48,12 @@ function serviceData(o, key) {
 
 function DevFlowTimeline({ overview }) {
   const services = [
-    { key: 'github', icon: FiGithub, label: 'GitHub Connection' },
-    { key: 'docker', icon: FiBox, label: 'Docker Container Scan' },
-    { key: 'kubernetes', icon: FiServer, label: 'Kubernetes Analysis' },
-    { key: 'prometheus', icon: FiBarChart2, label: 'Prometheus Metrics' },
-    { key: 'grafana', icon: FiActivity, label: 'Grafana Dashboard' },
-    { key: 'ai', icon: FiCpu, label: 'AI Root Cause Engine' },
+    { key: 'github', icon: FiGithub, label: 'GitHub Connection', path: '/github' },
+    { key: 'docker', icon: FiBox, label: 'Docker Container Scan', path: '/diagnostics' },
+    { key: 'kubernetes', icon: FiServer, label: 'Kubernetes Analysis', path: '/clusters' },
+    { key: 'prometheus', icon: FiBarChart2, label: 'Prometheus Metrics', path: '/monitoring/metrics' },
+    { key: 'grafana', icon: FiActivity, label: 'Grafana Dashboard', path: '/monitoring/dashboards' },
+    { key: 'ai', icon: FiCpu, label: 'AI Root Cause Engine', path: '/orchestration/root-cause' },
   ];
   return (
     <div className="devflow-timeline">
@@ -117,9 +118,9 @@ function DevFlowTimeline({ overview }) {
                 </div>
                 <div className="collector-message">{message}</div>
                 {isNotConfigured && (
-                  <button className="btn btn-sm btn-ghost collector-connect-btn" style={{ marginTop: '0.35rem' }}>
+                  <Link to={svc.path} className="btn btn-sm btn-ghost collector-connect-btn" style={{ marginTop: '0.35rem', display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>
                     <FiPlus size={12} style={{ marginRight: '0.25rem' }} /> Connect Service
-                  </button>
+                  </Link>
                 )}
               </div>
             </div>
@@ -445,7 +446,7 @@ function PipelineTab({ overview }) {
                           </span>
                         </div>
                         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                          {job.steps.map((step) => (
+                          {(job.steps || []).map((step) => (
                             <div key={step.number} style={{
                               display: 'flex', alignItems: 'center', gap: '0.35rem',
                               padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)',
@@ -543,7 +544,7 @@ function PipelineTab({ overview }) {
   );
 }
 
-function InfrastructureTab({ overview, onDeploy }) {
+function InfrastructureTab({ overview, onDeploy, deploying }) {
   const k8s = overview.kubernetes || {};
   const pods = k8s.pods || [];
   return (
@@ -557,9 +558,9 @@ function InfrastructureTab({ overview, onDeploy }) {
             <FiServer size={24} />
             <h3>No Kubernetes deployment linked</h3>
             <p>Deploy this repository to create a Kubernetes deployment</p>
-            <button className="btn btn-primary" style={{ marginTop: '0.75rem' }} onClick={onDeploy}>
+            <button className="btn btn-primary" style={{ marginTop: '0.75rem' }} onClick={onDeploy} disabled={deploying}>
               <FiArrowUp size={14} style={{ marginRight: '0.35rem' }} />
-              Deploy Repository
+              {deploying ? 'Deploying…' : 'Deploy Repository'}
             </button>
           </div>
         ) : k8s.namespace ? (
@@ -867,8 +868,14 @@ const LOADING_MESSAGES = [
   'Preparing dashboard...',
 ];
 
-function LoadingState({ phase }) {
-  const activeIdx = Math.min(phase || 0, LOADING_MESSAGES.length - 1);
+function LoadingState() {
+  const [activeIdx, setActiveIdx] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => {
+      setActiveIdx((i) => (i + 1) % LOADING_MESSAGES.length);
+    }, 1500);
+    return () => clearInterval(t);
+  }, []);
   return (
     <div className="page-enter">
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '2rem', marginBottom: '1.5rem' }}>
@@ -900,20 +907,20 @@ export default function RepositoryCommandCenter() {
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('overview');
   const [lastRefresh, setLastRefresh] = useState(null);
+  const [deployNotice, setDeployNotice] = useState(null);
+  const [deploying, setDeploying] = useState(false);
+  const hasLoadedRef = useRef(false);
   const pollingRef = useRef(null);
-
-  const handleDeploy = useCallback(() => {
-    setActiveTab('pipeline');
-  }, []);
 
   const fetchData = useCallback(async () => {
     try {
       const data = await projectService.getProjectOverview(id);
       setOverview(data);
+      hasLoadedRef.current = true;
       setError(null);
       setLastRefresh(new Date());
     } catch (err) {
-      if (!overview) setError(err);
+      if (!hasLoadedRef.current) setError(err);
     }
   }, [id]);
 
@@ -929,15 +936,47 @@ export default function RepositoryCommandCenter() {
   const fetchWithLoading = useCallback(async () => {
     try {
       setLoading(true);
+      setDeployNotice(null);
       const [ov] = await Promise.all([
         projectService.getProjectOverview(id),
         fetchHealthScore(),
       ]);
       setOverview(ov);
+      hasLoadedRef.current = true;
+      setError(null);
+      setLastRefresh(new Date());
+    } catch (err) {
+      if (!hasLoadedRef.current) setError(err);
     } finally {
       setLoading(false);
     }
   }, [id, fetchHealthScore]);
+
+  const handleDeploy = useCallback(async () => {
+    const branch = overview?.project?.default_branch || 'main';
+    const name = overview?.project?.name || 'this project';
+    if (!window.confirm(`Trigger a deployment of "${name}" on branch "${branch}" to production?`)) return;
+    try {
+      setDeploying(true);
+      setDeployNotice(null);
+      await deploymentService.createDeployment({
+        project_id: Number(id),
+        branch,
+        commit_sha: '',
+        environment: 'production',
+      });
+      setDeployNotice({ type: 'success', text: `Deployment triggered on branch "${branch}".` });
+      await fetchData();
+      setActiveTab('pipeline');
+    } catch (err) {
+      setDeployNotice({
+        type: 'error',
+        text: err?.response?.data?.msg || 'Failed to trigger deployment.',
+      });
+    } finally {
+      setDeploying(false);
+    }
+  }, [id, overview, fetchData]);
 
   useEffect(() => { fetchWithLoading(); }, [fetchWithLoading]);
 
@@ -951,7 +990,7 @@ export default function RepositoryCommandCenter() {
     };
   }, [fetchData, fetchHealthScore]);
 
-  if (loading) return <LoadingState phase={0} />;
+  if (loading) return <LoadingState />;
   if (error) return <NetworkError error={error} onRetry={fetchWithLoading} />;
   if (!overview || !overview.project) {
     return (
@@ -984,6 +1023,28 @@ export default function RepositoryCommandCenter() {
         { label: 'Repositories', path: '/github/repos' },
         { label: p.name },
       ]} />
+
+      {deployNotice && (
+        <div
+          role="status"
+          style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            gap: '1rem', padding: '0.6rem 1rem', borderRadius: 'var(--radius-sm)',
+            marginBottom: '1rem', fontSize: '0.85rem',
+            background: deployNotice.type === 'success' ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)',
+            color: deployNotice.type === 'success' ? '#34d399' : '#f87171',
+            border: `1px solid ${deployNotice.type === 'success' ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}`,
+          }}
+        >
+          <span>{deployNotice.text}</span>
+          <button
+            className="btn btn-ghost btn-sm"
+            style={{ padding: '0.15rem 0.4rem', color: 'inherit' }}
+            onClick={() => setDeployNotice(null)}
+            aria-label="Dismiss"
+          >×</button>
+        </div>
+      )}
 
       <div className="glass-panel repo-header-panel" style={{ marginTop: '0.75rem', marginBottom: '1.25rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1.5rem', flexWrap: 'wrap' }}>
@@ -1057,7 +1118,7 @@ export default function RepositoryCommandCenter() {
 
       {activeTab === 'overview' && <OverviewTab overview={overview} />}
       {activeTab === 'pipeline' && <PipelineTab overview={overview} />}
-      {activeTab === 'infrastructure' && <InfrastructureTab overview={overview} onDeploy={handleDeploy} />}
+      {activeTab === 'infrastructure' && <InfrastructureTab overview={overview} onDeploy={handleDeploy} deploying={deploying} />}
       {activeTab === 'metrics' && <MetricsTab overview={overview} />}
       {activeTab === 'incidents' && <IncidentsTab overview={overview} />}
       {activeTab === 'ai-rca' && <AiRcaTab overview={overview} />}

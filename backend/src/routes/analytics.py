@@ -40,15 +40,23 @@ def dashboard():
         count = Deployment.query.filter(Deployment.created_at >= day, Deployment.created_at < next_day).count()
         deployments_per_day.append({"date": day.strftime("%Y-%m-%d"), "count": count})
 
-    avg_duration = db.session.execute(
-        text("""
-            SELECT AVG(EXTRACT(EPOCH FROM (completed_at - started_at)))
-            FROM deployment
-            WHERE completed_at IS NOT NULL AND started_at IS NOT NULL
-              AND created_at >= :since
-        """),
-        {"since": since}
-    ).scalar() or 0
+    # Compute average duration in Python so it works on both SQLite and PostgreSQL
+    # (EXTRACT(EPOCH ...) is PostgreSQL-only).
+    duration_rows = (
+        db.session.query(Deployment.started_at, Deployment.completed_at)
+        .filter(
+            Deployment.completed_at.isnot(None),
+            Deployment.started_at.isnot(None),
+            Deployment.created_at >= since,
+        )
+        .all()
+    )
+    durations = [
+        (completed - started).total_seconds()
+        for started, completed in duration_rows
+        if started is not None and completed is not None
+    ]
+    avg_duration = sum(durations) / len(durations) if durations else 0
 
     incident_trends = []
     for i in range(days):

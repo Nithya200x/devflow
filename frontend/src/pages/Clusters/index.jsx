@@ -59,7 +59,7 @@ function NotConfiguredSection({ icon: Icon, title, reason }) {
         icon={FiServer}
         message="Connect Cluster"
         description={reason || 'Configure kubeconfig to connect to a Kubernetes cluster'}
-        action={{ label: 'Configure Kubernetes', onClick: () => {} }}
+        action={{ label: 'View Setup Guide', onClick: () => window.open('https://github.com/Nithya200x/devflow/blob/main/docs/KUBERNETES_INTEGRATION.md', '_blank', 'noopener,noreferrer') }}
       />
     </div>
   );

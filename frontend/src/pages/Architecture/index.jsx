@@ -4,7 +4,7 @@ const layers = [
   {
     title: 'Frontend',
     icon: FiMonitor,
-    description: 'React SPA with Recharts, lucide-react icons, and custom glassmorphism design. Communicates with the backend via REST API.',
+    description: 'React SPA with Recharts, react-icons, and custom glassmorphism design. Communicates with the backend via REST API.',
     color: '#3b82f6',
     arrow: '↓',
   },
