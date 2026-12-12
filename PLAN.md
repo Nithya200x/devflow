@@ -54,10 +54,7 @@
   8. `Architecture` page: fix stale tech-stack text (react-icons, not lucide-react).
   9. `OrchestrationDashboard`: severity distribution computed from open incidents only →
      compute over all incidents or relabel.
-- [ ] **Phase 2 — Security hardening**: Alertmanager webhook shared secret
-  (`ALERTMANAGER_WEBHOOK_SECRET`), refuse default `JWT_SECRET_KEY` in prod, frontend JWT expiry +
-  login redirect, request validation via `schemas/`, RBAC on detector config/rollback/silence delete,
-  `.env.example` audit.
+- [x] **Phase 2 — Security hardening** (done 2026-12-12; gates: pytest 157 ✅, build ✅, vitest ✅, smoke-tested webhook 401/200, RBAC 403, validation 400s, prod refusal RuntimeError)
 - [ ] **Phase 3 — Unify duplicates**: orchestration incidents canonical (redirect `/incidents`,
   migrate AI panel UI, deprecate legacy API in API.md), cross-link repo hubs +
   "Open Command Center", raw `setInterval` → improved `usePolling` (pause when hidden, abort on

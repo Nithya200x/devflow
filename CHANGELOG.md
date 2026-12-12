@@ -2,6 +2,30 @@
 
 All notable changes to DevFlow are documented here. Format: newest last.
 
+## [Phase 2] 2026-12-12 — Security hardening
+- **Alertmanager webhook**: shared-secret verification via `ALERTMANAGER_WEBHOOK_SECRET`
+  (header `X-DevFlow-Webhook-Secret` or `?secret=` query param, constant-time compare);
+  rejects with 401 when configured and missing/wrong; warns when unset.
+  `monitoring/alertmanager/alertmanager.yml` now sends `?secret=CHANGE_ME_...`.
+- **JWT secret**: `create_app` refuses to start outside development/testing when
+  `JWT_SECRET_KEY` is unset or the insecure default (`_enforce_strict_jwt_secret`);
+  `docker-compose.prod.yml` pins `FLASK_DEBUG: "false"` so env_file cannot defeat it.
+- **Frontend auth**: `decodeToken`/`isTokenExpired` helpers; AuthContext clears expired
+  tokens on load, auto-logs-out every 60s when expired; `/login` redirects
+  already-authenticated users to `/`.
+- **Request validation**: new `backend/src/schemas/validators.py` (marshmallow 4.3.1,
+  added to requirements) — `LoginSchema`, `RegisterSchema`, `DeploymentCreateSchema`,
+  `OrchestrationEventSchema`, `SilenceCreateSchema`; wired into auth login/register
+  (historical error messages preserved), deployments create, orchestration event
+  ingest, alertmanager silence create.
+- **Event ingest hardening**: missing required event constructor args now return
+  400 + `required_metadata` list instead of an unhandled 500.
+- **RBAC**: `utils/rbac.py::admin_required` (role == 'admin') enforced on
+  deployment rollback, silence delete, detector config PATCH → 403 otherwise.
+- **`.env.example`**: rewritten with comments/defaults; removed stale Jenkins vars;
+  added `ALERTMANAGER_WEBHOOK_SECRET`, `ADMIN_*`, `FLASK_ENV`, `TOKEN_ENCRYPTION_SALT`;
+  verified no `.env` files are tracked by git.
+
 ## [Phase 1] 2026-12-12 — Fix everything broken
 - Rebuilt `RepositoryDeployments`: real deployment history via
   `deploymentService.getDeployments({project_id})` (project resolved through
