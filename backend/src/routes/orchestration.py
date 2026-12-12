@@ -4,6 +4,8 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
 from extensions import db, retry_on_db_disconnect
 from orchestration.models.event_store import AIAnalysisStore
+from schemas.validators import OrchestrationEventSchema, load_or_errors
+from utils.rbac import admin_required
 from utils.time import to_iso
 
 from orchestration.services.orchestration_service import get_orchestrator
@@ -39,14 +41,15 @@ _service = get_orchestrator()
 @jwt_required()
 def ingest_event():
     data = request.get_json()
-    if not data or "event_type" not in data:
-        return jsonify({"msg": "event_type is required"}), 400
+    cleaned, errors = load_or_errors(OrchestrationEventSchema(), data)
+    if errors:
+        return jsonify({"msg": "Validation failed", "errors": errors}), 400
 
-    event_type = data["event_type"]
-    project_id = data.get("project_id")
-    repository_owner = data.get("repository_owner")
-    repository_name = data.get("repository_name")
-    metadata = data.get("metadata", {})
+    event_type = cleaned["event_type"]
+    project_id = cleaned.get("project_id")
+    repository_owner = cleaned.get("repository_owner")
+    repository_name = cleaned.get("repository_name")
+    metadata = cleaned.get("metadata") or {}
 
     event_map = {
         "REPOSITORY_CONNECTED": RepositoryConnected,
@@ -78,7 +81,17 @@ def ingest_event():
     valid_params = set(sig.parameters.keys()) - {"self"}
     clean_meta = {k: v for k, v in metadata.items() if k in valid_params}
     extra_meta = {k: v for k, v in metadata.items() if k not in valid_params}
-    event = cls(**clean_meta)
+    try:
+        event = cls(**clean_meta)
+    except TypeError as e:
+        required = [
+            p.name for p in sig.parameters.values()
+            if p.name != "self" and p.default is inspect.Parameter.empty
+        ]
+        return jsonify({
+            "msg": f"Invalid metadata for {event_type}: {e}",
+            "required_metadata": required,
+        }), 400
     event.metadata.update(extra_meta)
     if project_id is not None:
         event.metadata["project_id"] = project_id
@@ -254,6 +267,7 @@ def get_detector_config():
 
 @orchestration_bp.route("/detector/config/<trigger_key>", methods=["PATCH"])
 @jwt_required()
+@admin_required
 def update_detector_config(trigger_key):
     data = request.get_json()
     if not data:

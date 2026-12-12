@@ -60,6 +60,21 @@ def _init_orchestration(app):
         logger.warning(f"Orchestration init skipped: {e}")
 
 
+def _enforce_strict_jwt_secret(testing=False):
+    """Refuse to boot in production with the insecure default JWT secret."""
+    default_secret = "devflow-super-secret-key-change-in-prod"
+    env = os.getenv("FLASK_ENV", "").lower()
+    debug = os.getenv("FLASK_DEBUG", "").lower() in ("1", "true", "yes")
+    dev_mode = env in ("development", "dev") or debug
+    if testing or dev_mode:
+        return
+    if Config.JWT_SECRET_KEY in (None, "", default_secret):
+        raise RuntimeError(
+            "JWT_SECRET_KEY is unset or still the insecure default. "
+            "Set a unique JWT_SECRET_KEY before running in production."
+        )
+
+
 def create_app(testing=False):
     validate_environment()
     app = Flask(__name__)
@@ -70,6 +85,7 @@ def create_app(testing=False):
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = Config.SQLALCHEMY_TRACK_MODIFICATIONS
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = Config.SQLALCHEMY_ENGINE_OPTIONS
     app.config['JWT_SECRET_KEY'] = Config.JWT_SECRET_KEY
+    _enforce_strict_jwt_secret(testing)
     app.config['JWT_ACCESS_TOKEN_EXPIRES'] = Config.JWT_ACCESS_TOKEN_EXPIRES
     app.config['AI_PROVIDER'] = Config.AI_PROVIDER
     app.config['OPENAI_API_KEY'] = Config.OPENAI_API_KEY

@@ -1,8 +1,12 @@
+import hmac
 import logging
+import os
 from typing import Optional
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
+from schemas.validators import SilenceCreateSchema, load_or_errors
 from services.alertmanager_service import AlertmanagerService
+from utils.rbac import admin_required
 from orchestration.events.event_types import (
     HighCPUDetected,
     HighMemoryDetected,
@@ -68,13 +72,14 @@ def handle_silences():
         return jsonify({"silences": silences, "count": len(silences)}), 200
     elif request.method == "POST":
         data = request.get_json()
-        if not data or "matchers" not in data:
-            return jsonify({"msg": "matchers is required"}), 400
+        cleaned, errors = load_or_errors(SilenceCreateSchema(), data)
+        if errors:
+            return jsonify({"msg": "Validation failed", "errors": errors}), 400
         result = _am.create_silence(
-            matchers=data["matchers"],
-            duration=data.get("duration", "1h"),
-            comment=data.get("comment", ""),
-            created_by=data.get("created_by", "devflow"),
+            matchers=cleaned["matchers"],
+            duration=cleaned["duration"],
+            comment=cleaned["comment"],
+            created_by=cleaned["created_by"],
         )
         if not result:
             return jsonify({"msg": "Failed to create silence. Check Alertmanager connection."}), 502
@@ -83,6 +88,7 @@ def handle_silences():
 
 @alertmanager_bp.route("/silences/<silence_id>", methods=["DELETE"])
 @jwt_required()
+@admin_required
 def expire_silence(silence_id: str):
     ok = _am.expire_silence(silence_id)
     if not ok:
@@ -99,6 +105,21 @@ def get_notification_config():
 
 @alertmanager_bp.route("/webhook", methods=["POST"])
 def webhook():
+    # Shared-secret verification. The secret is sent either as
+    # X-DevFlow-Webhook-Secret header or as ?secret= query parameter
+    # (Alertmanager webhook_configs reliably support URL query params).
+    expected = os.getenv("ALERTMANAGER_WEBHOOK_SECRET", "")
+    provided = request.headers.get("X-DevFlow-Webhook-Secret") or request.args.get("secret", "")
+    if expected:
+        if not provided or not hmac.compare_digest(str(provided), expected):
+            logger.warning("Alertmanager webhook rejected: missing or invalid secret")
+            return jsonify({"msg": "Invalid webhook secret"}), 401
+    else:
+        logger.warning(
+            "ALERTMANAGER_WEBHOOK_SECRET is not set - accepting unauthenticated "
+            "webhook (development only; set the env var for production)"
+        )
+
     payload = request.get_json()
     if not payload:
         return jsonify({"msg": "Invalid payload"}), 400

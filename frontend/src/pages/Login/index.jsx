@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Navigate } from 'react-router-dom';
 import { FiLayers, FiUser, FiCheck, FiAlertCircle, FiArrowRight } from 'react-icons/fi';
 import { login, register } from '../../services/authService';
 import { useAuth } from '../../hooks/useAuth';
@@ -17,7 +17,7 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const navigate = useNavigate();
-  const { saveAuth } = useAuth();
+  const { saveAuth, isAuthenticated } = useAuth();
 
   const switchMode = () => {
     setMode(mode === 'login' ? 'signup' : 'login');
@@ -246,6 +246,8 @@ export default function Login() {
     animation: 'spin 0.7s linear infinite',
     display: 'inline-block',
   };
+
+  if (isAuthenticated) return <Navigate to="/" replace />;
 
   return (
     <div style={containerStyle}>

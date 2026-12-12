@@ -33,6 +33,7 @@ services:
       - devflow_db:/database
     environment:
       FLASK_ENV: production
+      FLASK_DEBUG: "false"
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-devflow-super-secret-key-change-in-prod}
       DATABASE_URL: ${DATABASE_URL:-postgresql://devflow:devflow@postgres:5432/devflow}
       PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}

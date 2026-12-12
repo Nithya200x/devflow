@@ -25,7 +25,9 @@ route:
 receivers:
   - name: 'devflow-backend'
     webhook_configs:
-      - url: 'http://backend:5000/api/v1/alertmanager/webhook'
+      # The ?secret= value must match ALERTMANAGER_WEBHOOK_SECRET in the
+      # backend environment (the backend rejects the webhook otherwise).
+      - url: 'http://backend:5000/api/v1/alertmanager/webhook?secret=CHANGE_ME_ALERTMANAGER_WEBHOOK_SECRET'
         send_resolved: true
         http_config:
           timeout: 10s

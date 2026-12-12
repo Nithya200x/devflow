@@ -1,8 +1,10 @@
 import json
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
+from schemas.validators import DeploymentCreateSchema, load_or_errors
 from services.deployment_service import DeploymentService, DeploymentServiceError
 from models import ConnectedProject
+from utils.rbac import admin_required
 
 deployments_bp = Blueprint('deployments', __name__)
 
@@ -23,13 +25,14 @@ def list_deployments():
 def create_deployment():
     current_username = get_jwt_identity()
     data = request.get_json() or {}
-    project_id = data.get('project_id')
-    branch = data.get('branch', 'main')
-    commit_sha = data.get('commit_sha', '')
-    environment = data.get('environment', 'dev')
+    cleaned, errors = load_or_errors(DeploymentCreateSchema(), data)
+    if errors:
+        return jsonify({"msg": "Validation failed", "errors": errors}), 400
 
-    if not project_id:
-        return jsonify({"msg": "project_id is required"}), 400
+    project_id = cleaned['project_id']
+    branch = cleaned['branch']
+    commit_sha = cleaned['commit_sha']
+    environment = cleaned['environment']
 
     project = ConnectedProject.query.filter_by(id=project_id, connected_by=current_username).first()
     if not project:
@@ -66,6 +69,7 @@ def get_deployment(deployment_id):
 
 @deployments_bp.route('/<int:deployment_id>/rollback', methods=['POST'])
 @jwt_required()
+@admin_required
 def rollback_deployment(deployment_id):
     current_username = get_jwt_identity()
     try:
