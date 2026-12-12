@@ -57,6 +57,7 @@ class IncidentService:
                         timeline=timeline_list,
                     )
                     incident.project_id = getattr(rec, "project_id", None)
+                    self._restore_analysis(incident, rec)
                     self._incidents[incident.incident_id] = incident
                 except Exception:
                     logger.exception("Failed to load incident %s from DB", rec.incident_id)
@@ -115,6 +116,21 @@ class IncidentService:
         try:
             rec = IncidentDB.query.filter_by(incident_id=incident.incident_id).first()
             pid = project_id or getattr(incident, "project_id", None)
+            analysis_json = json.dumps({
+                "ai_analysis": incident.ai_analysis,
+                "root_cause": incident.root_cause,
+                "confidence_score": incident.confidence_score,
+                "suggested_fixes": incident.suggested_fixes,
+                "possible_causes": incident.possible_causes,
+                "preventive_actions": incident.preventive_actions,
+                "similar_patterns": incident.similar_patterns,
+                "risk_assessment": incident.risk_assessment,
+                "estimated_resolution_time": incident.estimated_resolution_time,
+                "requires_human": incident.requires_human,
+                "affected_components": incident.affected_components,
+                "ai_metadata": incident.ai_metadata,
+                "prompt_version": incident.prompt_version,
+            }, default=str)
             if rec:
                 rec.title = incident.summary
                 rec.description = incident.description
@@ -129,6 +145,7 @@ class IncidentService:
                 )
                 rec.resolved_at = incident.resolved_at
                 rec.project_id = pid
+                rec.analysis_json = analysis_json
             else:
                 rec = IncidentDB(
                     incident_id=incident.incident_id,
@@ -144,6 +161,7 @@ class IncidentService:
                     timeline_json=json.dumps(
                         [t.to_dict() for t in incident.timeline], default=str
                     ),
+                    analysis_json=analysis_json,
                     created_at=incident.created_at,
                     resolved_at=incident.resolved_at,
                 )
@@ -152,6 +170,29 @@ class IncidentService:
         except Exception:
             _db.session.rollback()
             logger.exception("Failed to persist incident %s to DB", incident.incident_id)
+
+    def _restore_analysis(self, incident: OrchestrationIncident, rec) -> None:
+        """Restore AI analysis fields persisted in the incident record."""
+        try:
+            raw = getattr(rec, "analysis_json", None) or "{}"
+            data = json.loads(raw)
+        except Exception:
+            return
+        if not isinstance(data, dict):
+            return
+        incident.ai_analysis = data.get("ai_analysis", "") or ""
+        incident.root_cause = data.get("root_cause", "") or ""
+        incident.confidence_score = float(data.get("confidence_score", 0.0) or 0.0)
+        incident.suggested_fixes = data.get("suggested_fixes") or []
+        incident.possible_causes = data.get("possible_causes") or []
+        incident.preventive_actions = data.get("preventive_actions") or []
+        incident.similar_patterns = data.get("similar_patterns") or []
+        incident.risk_assessment = data.get("risk_assessment", "") or ""
+        incident.estimated_resolution_time = data.get("estimated_resolution_time", "") or ""
+        incident.requires_human = bool(data.get("requires_human", False))
+        incident.affected_components = data.get("affected_components") or []
+        incident.ai_metadata = data.get("ai_metadata") or {}
+        incident.prompt_version = data.get("prompt_version", "") or ""
 
     def get_incident(self, incident_id: str) -> Optional[OrchestrationIncident]:
         self._ensure_loaded()

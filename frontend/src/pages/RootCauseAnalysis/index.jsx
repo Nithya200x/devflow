@@ -5,6 +5,7 @@ import * as orchestrationService from '../../services/orchestrationService';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { EmptyState } from '../../components/Common/EmptyState';
+import { usePolling } from '../../hooks/usePolling';
 
 function ConfidenceMeter({ score }) {
   const pct = Math.round(score * 100);
@@ -39,16 +40,23 @@ function IncidentAnalysisView({ incidentId, onBack }) {
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState(null);
+  const [pollTimeout, setPollTimeout] = useState(false);
 
   const fetchAnalysis = useCallback(async () => {
     try {
-      setLoading(true);
       const [incData, analysisData] = await Promise.all([
         orchestrationService.getIncident(incidentId),
         orchestrationService.getAnalysis(incidentId),
       ]);
       setIncident(incData);
       setAnalysis(analysisData);
+      if (analysisData?.status === 'pending') {
+        setAnalyzing(true);
+        setPollTimeout(false);
+      } else if (analysisData?.status === 'completed') {
+        setAnalyzing(false);
+        setPollTimeout(false);
+      }
       setError(null);
     } catch (err) {
       setError(err);
@@ -59,14 +67,27 @@ function IncidentAnalysisView({ incidentId, onBack }) {
 
   useEffect(() => { fetchAnalysis(); }, [fetchAnalysis]);
 
+  // Keep polling while an analysis is pending so results appear without a manual refresh.
+  const shouldPoll = !error && !pollTimeout && analysis?.status === 'pending';
+  usePolling(fetchAnalysis, 3000, shouldPoll);
+
+  useEffect(() => {
+    if (!shouldPoll) return;
+    const t = setTimeout(() => {
+      setPollTimeout(true);
+      setAnalyzing(false);
+    }, 90000);
+    return () => clearTimeout(t);
+  }, [shouldPoll]);
+
   const handleTrigger = async () => {
     try {
       setAnalyzing(true);
+      setPollTimeout(false);
       await orchestrationService.triggerAnalysis(incidentId);
       await fetchAnalysis();
     } catch (err) {
       setError(err);
-    } finally {
       setAnalyzing(false);
     }
   };

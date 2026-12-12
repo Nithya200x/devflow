@@ -164,6 +164,12 @@ def create_app(testing=False):
                     )
                     db.session.commit()
                     logger.info("Applied missing column: incident.resolution_reason")
+                if "analysis_json" not in cols:
+                    db.session.execute(
+                        db.text("ALTER TABLE incident ADD COLUMN analysis_json TEXT DEFAULT '{}'")
+                    )
+                    db.session.commit()
+                    logger.info("Applied missing column: incident.analysis_json")
             if "deployment" in inspector.get_table_names():
                 cols = [c["name"] for c in inspector.get_columns("deployment")]
                 for col, coltype in [

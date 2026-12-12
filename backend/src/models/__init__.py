@@ -80,6 +80,7 @@ class Incident(db.Model):
     evidence_json = db.Column(db.Text, default="[]")
     timeline_json = db.Column(db.Text, default="[]")
     ai_analysis_id = db.Column(db.Integer, db.ForeignKey('ai_analysis.id'), nullable=True)
+    analysis_json = db.Column(db.Text, default="{}")
     created_at = db.Column(db.DateTime(timezone=True), default=now)
     resolved_at = db.Column(db.DateTime, nullable=True)
     resolution_reason = db.Column(db.String(255), default="")

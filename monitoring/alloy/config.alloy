@@ -1,0 +1,35 @@
+// DevFlow -> Grafana Cloud Alloy configuration
+// Scrapes the local DevFlow backend /metrics endpoint and remote-writes
+// to the Grafana Cloud Prometheus instance configured in backend/.env.
+//
+// Secrets are supplied via environment variables (never hardcoded):
+//   GRAFANA_PROMETHEUS_REMOTE_WRITE_URL  (derived from PROMETHEUS_URL + /push)
+//   PROMETHEUS_USERNAME                  (Grafana Cloud instance ID)
+//   PROMETHEUS_PASSWORD                  (Grafana Cloud access-policy token)
+
+prometheus.scrape "devflow_backend" {
+  targets = [{
+    "__address__" = "127.0.0.1:5000",
+    "job"         = "devflow-backend",
+    "instance"    = "devflow-backend",
+  }]
+
+  metrics_path    = "/metrics"
+  scrape_interval = "15s"
+  scrape_timeout  = "10s"
+
+  forward_to = [
+    prometheus.remote_write.grafana_cloud.receiver,
+  ]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_PROMETHEUS_REMOTE_WRITE_URL")
+
+    basic_auth {
+      username = sys.env("PROMETHEUS_USERNAME")
+      password = sys.env("PROMETHEUS_PASSWORD")
+    }
+  }
+}
