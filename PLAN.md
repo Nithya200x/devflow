@@ -40,7 +40,7 @@
 ## Phase Plan
 
 - [x] **Phase 0 — Safe baseline**: backup, git restore, .gitignore, boot verification, this file.
-- [ ] **Phase 1 — Fix everything broken**
+- [x] **Phase 1 — Fix everything broken** (done 2026-12-12, commit `914480e`; gates: pytest 157 ✅, build ✅, vitest ✅, no new lint errors)
   1. `RepositoryDeployments`: `fetchBuilds` undefined → rebuild as real build/deployment history
      wired to `deploymentService`/`pipelineService`, with loading/empty/error states.
   2. `routes/analytics.py`: `EXTRACT(EPOCH...)` is Postgres-only → dialect-safe (compute in Python).
