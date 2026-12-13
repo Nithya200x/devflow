@@ -49,6 +49,7 @@ class DeploymentService:
         commit_sha: str,
         environment: str,
         triggered_by: str,
+        demo_mode: bool = False,
     ) -> dict:
         project = ConnectedProject.query.filter_by(id=project_id).first()
         if not project:
@@ -57,6 +58,13 @@ class DeploymentService:
             raise DeploymentServiceError("Project has no GitHub repository configured")
 
         user = User.query.filter_by(username=triggered_by).first()
+        
+        # Demo mode: simulate deployment without GitHub
+        if demo_mode or not user or not user.github_token:
+            return DeploymentService._trigger_demo_deployment(
+                project_id, branch, commit_sha, environment, triggered_by, demo_mode
+            )
+
         gh = DeploymentService._get_gh_actions(user)
 
         if not commit_sha:
@@ -110,6 +118,95 @@ class DeploymentService:
             logger.error("Failed to trigger workflow dispatch: %s", e)
             raise DeploymentServiceError(f"Failed to trigger deployment: {e}")
 
+        return DeploymentService._deployment_to_dict(dep)
+
+    @staticmethod
+    def _trigger_demo_deployment(
+        project_id: int,
+        branch: str,
+        commit_sha: str,
+        environment: str,
+        triggered_by: str,
+        force_failure: bool = False,
+    ) -> dict:
+        """Simulate a deployment with staged steps and real timestamps."""
+        project = ConnectedProject.query.filter_by(id=project_id).first()
+        if not project:
+            raise DeploymentServiceError("Project not found")
+
+        # Generate a fake commit SHA if not provided
+        if not commit_sha:
+            import uuid
+            commit_sha = uuid.uuid4().hex[:12]
+
+        dep = Deployment(
+            project_id=project.id,
+            repository=project.full_name,
+            commit_sha=commit_sha,
+            branch=branch,
+            environment=environment,
+            status="building",
+            triggered_by=triggered_by,
+            started_at=now(),
+            logs_json=json.dumps({"mode": "demo", "steps": []}),
+        )
+        db.session.add(dep)
+        db.session.commit()
+
+        # Simulate staged steps with real timestamps
+        steps = [
+            ("checkout", "Checking out code", 2),
+            ("build", "Building application", 4),
+            ("test", "Running tests", 3),
+            ("deploy", f"Deploying to {environment}", 3),
+        ]
+
+        logs = {"mode": "demo", "steps": []}
+        start_time = now()
+        
+        for step_key, step_name, duration in steps:
+            step_start = now()
+            logs["steps"].append({
+                "stage": step_key,
+                "name": step_name,
+                "status": "running",
+                "started_at": to_iso(step_start),
+                "completed_at": None,
+                "conclusion": None,
+            })
+            dep.logs_json = json.dumps(logs)
+            db.session.commit()
+            
+            # Simulate time passing (in real demo, this would be async)
+            time.sleep(0.1)  # Brief pause for demo effect
+            
+            step_end = now()
+            step_conclusion = "failure" if (force_failure and step_key == "deploy") else "success"
+            for s in logs["steps"]:
+                if s["stage"] == step_key:
+                    s["status"] = "completed"
+                    s["completed_at"] = to_iso(step_end)
+                    s["conclusion"] = step_conclusion
+                    break
+            dep.logs_json = json.dumps(logs)
+            db.session.commit()
+            
+            if step_conclusion == "failure":
+                break
+
+        # Finalize deployment status
+        if force_failure:
+            dep.status = "failed"
+            logs["error"] = "Demo deployment failed intentionally at deploy stage"
+        else:
+            dep.status = "success"
+            dep.rollback_available = True
+        
+        dep.completed_at = now()
+        dep.logs_json = json.dumps(logs)
+        db.session.commit()
+        
+        logger.info("Demo deployment %s completed with status: %s", dep.deployment_id, dep.status)
         return DeploymentService._deployment_to_dict(dep)
 
     @staticmethod

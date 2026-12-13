@@ -39,6 +39,7 @@ def create_deployment():
     branch = cleaned['branch']
     commit_sha = cleaned['commit_sha']
     environment = cleaned['environment']
+    demo_mode = data.get('demo_mode', False)
 
     project = ConnectedProject.query.filter_by(id=project_id, connected_by=current_username).first()
     if not project:
@@ -51,6 +52,7 @@ def create_deployment():
             commit_sha=commit_sha,
             environment=environment,
             triggered_by=current_username,
+            demo_mode=demo_mode,
         )
         from services.repository_health_service import get_health_service
         get_health_service().invalidate(project_id)
