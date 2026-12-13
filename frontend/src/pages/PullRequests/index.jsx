@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { FiGitPullRequest, FiUser, FiCalendar } from 'react-icons/fi';
 import * as githubService from '../../services/githubService';
+import { formatDateShort } from '../../utils/helpers';
 import { Breadcrumbs } from '../../components/Repository/Breadcrumbs';
 import { RepositoryTabs } from '../../components/Repository/RepositoryTabs';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
@@ -10,7 +11,6 @@ import { EmptyState } from '../../components/Common/EmptyState';
 
 export default function PullRequests() {
   const { repoId } = useParams();
-  const navigate = useNavigate();
   const [prs, setPrs] = useState([]);
   const [repo, setRepo] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -33,7 +33,7 @@ export default function PullRequests() {
     }
   }, [repoId, filter]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;
@@ -85,7 +85,7 @@ export default function PullRequests() {
                     <FiUser size={14} /> {pr.author}
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                    <FiCalendar size={14} /> Created: {new Date(pr.created_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                    <FiCalendar size={14} /> Created: {formatDateShort(pr.created_at)}
                   </span>
                   <span>{pr.head_branch} → {pr.base_branch}</span>
                 </div>

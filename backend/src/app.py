@@ -52,9 +52,13 @@ def _init_orchestration(app):
         )
         os_service.collector_registry.register("grafana", GrafanaEvidenceCollector())
 
+        from orchestration.notifications.manager import register_default_providers
+        register_default_providers(os_service.notification_service)
+
         logger.info(
             f"Orchestration engine initialized with "
-            f"{len(os_service.collector_registry.list_collectors())} collectors"
+            f"{len(os_service.collector_registry.list_collectors())} collectors and "
+            f"{len(os_service.notification_service.list_providers())} notification providers"
         )
     except Exception as e:
         logger.warning(f"Orchestration init skipped: {e}")

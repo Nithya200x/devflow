@@ -7,6 +7,8 @@ import {
 import * as deploymentService from '../../services/deploymentService';
 import * as kubernetesService from '../../services/kubernetesService';
 import * as projectService from '../../services/projectService';
+import { useToast } from '../../components/Notifications/toastContext';
+import { ConfirmDialog } from '../../components/Common/ConfirmDialog';
 import { DataTable } from '../../components/Tables/DataTable';
 import { StatCard } from '../../components/Cards/StatCard';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
@@ -15,12 +17,14 @@ import { EmptyState } from '../../components/Common/EmptyState';
 import { usePolling } from '../../hooks/usePolling';
 
 export default function DeploymentCenter() {
+  const toast = useToast();
   const [deployments, setDeployments] = useState([]);
   const [projects, setProjects] = useState([]);
   const [clusterDeployments, setClusterDeployments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [confirmRollbackId, setConfirmRollbackId] = useState(null);
   const [showDeployForm, setShowDeployForm] = useState(false);
 
   const [selectedProject, setSelectedProject] = useState('');
@@ -67,10 +71,12 @@ export default function DeploymentCenter() {
         commit_sha: deployCommit,
         environment: deployEnv,
       });
+      toast.success(`Deployment triggered (${deployEnv} · ${deployBranch})`);
       setShowDeployForm(false);
       setDeployCommit('');
       await fetchAll();
     } catch (err) {
+      toast.error(err?.response?.data?.msg || 'Failed to trigger deployment');
       setError(err);
     } finally {
       setActionLoading(false);
@@ -81,8 +87,11 @@ export default function DeploymentCenter() {
     setActionLoading(true);
     try {
       await deploymentService.rollbackDeployment(deployId);
+      toast.success(`Rollback triggered for deployment #${deployId}`);
+      setConfirmRollbackId(null);
       await fetchAll();
     } catch (err) {
+      toast.error(err?.response?.data?.msg || 'Rollback failed');
       setError(err);
     } finally {
       setActionLoading(false);
@@ -96,7 +105,7 @@ export default function DeploymentCenter() {
     try {
       const data = await deploymentService.getDeploymentLogs(deploymentId);
       setLogs(data.logs || []);
-    } catch (err) {
+    } catch {
       setLogs([]);
     } finally {
       setLogLoading(false);
@@ -193,7 +202,7 @@ export default function DeploymentCenter() {
           {row.status === 'failed' && (
             <button
               className="btn btn-danger btn-sm"
-              onClick={() => handleRollback(row.id)}
+              onClick={() => setConfirmRollbackId(row.id)}
               disabled={actionLoading}
             >
               <FiRotateCcw size={14} /> Rollback
@@ -202,7 +211,7 @@ export default function DeploymentCenter() {
           {row.status === 'success' && row.rollback_available && (
             <button
               className="btn btn-ghost btn-sm"
-              onClick={() => handleRollback(row.id)}
+              onClick={() => setConfirmRollbackId(row.id)}
               disabled={actionLoading}
             >
               <FiRotateCcw size={14} /> Rollback
@@ -404,6 +413,17 @@ export default function DeploymentCenter() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmRollbackId)}
+        title="Rollback Deployment"
+        message={`Roll back deployment #${confirmRollbackId} to the previous stable revision?`}
+        confirmLabel="Rollback"
+        variant="danger"
+        loading={actionLoading}
+        onConfirm={() => handleRollback(confirmRollbackId)}
+        onCancel={() => setConfirmRollbackId(null)}
+      />
     </div>
   );
 }

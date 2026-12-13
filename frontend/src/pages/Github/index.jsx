@@ -1,14 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { FiGithub, FiLink, FiTrash2, FiStar, FiGitBranch, FiExternalLink, FiInfo, FiCheckCircle, FiArrowRight } from 'react-icons/fi';
+import { FiGithub, FiLink, FiTrash2, FiExternalLink, FiInfo, FiCheckCircle } from 'react-icons/fi';
 import * as githubService from '../../services/githubService';
+import { useToast } from '../../components/Notifications/toastContext';
+import { ConfirmDialog } from '../../components/Common/ConfirmDialog';
 import { RepositoryCard } from '../../components/Repository/RepositoryCard';
 import { Breadcrumbs } from '../../components/Repository/Breadcrumbs';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 
 export default function Github() {
-  const navigate = useNavigate();
+  const toast = useToast();
   const [token, setToken] = useState('');
   const [status, setStatus] = useState(null);
   const [repos, setRepos] = useState([]);
@@ -17,6 +18,7 @@ export default function Github() {
   const [error, setError] = useState(null);
   const [connectError, setConnectError] = useState('');
   const [connected, setConnected] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -32,7 +34,7 @@ export default function Github() {
   }, []);
 
   useEffect(() => {
-    fetchStatus();
+    (async () => { await fetchStatus(); })();
   }, [fetchStatus]);
 
   const handleConnect = async (e) => {
@@ -49,8 +51,11 @@ export default function Github() {
       setStatus({ connected: true, github_username: data.github_username });
       setToken('');
       setError(null);
+      toast.success(`Connected GitHub account (${data.github_username})`);
     } catch (err) {
-      setConnectError(err.response?.data?.msg || 'Failed to connect to GitHub');
+      const msg = err.response?.data?.msg || 'Failed to connect to GitHub';
+      setConnectError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -64,7 +69,10 @@ export default function Github() {
       setStatus({ connected: false, github_username: '' });
       setRepos([]);
       setError(null);
+      setConfirmDisconnect(false);
+      toast.success('GitHub account disconnected');
     } catch (err) {
+      toast.error(err?.response?.data?.msg || 'Failed to disconnect GitHub');
       setError(err);
     } finally {
       setLoading(false);
@@ -85,7 +93,7 @@ export default function Github() {
   };
 
   useEffect(() => {
-    if (connected) fetchRepos();
+    if (connected) { (async () => { await fetchRepos(); })(); }
   }, [connected]);
 
   if (loading) return <LoadingSpinner />;
@@ -125,7 +133,7 @@ export default function Github() {
                 </div>
               </div>
             </div>
-            <button className="btn btn-danger" onClick={handleDisconnect}>
+            <button className="btn btn-danger" onClick={() => setConfirmDisconnect(true)}>
               <FiTrash2 size={16} /> Disconnect GitHub
             </button>
           </div>
@@ -196,6 +204,17 @@ export default function Github() {
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDisconnect}
+        title="Disconnect GitHub"
+        message="Remove the stored GitHub token and disconnect your GitHub account?"
+        confirmLabel="Disconnect"
+        variant="danger"
+        loading={loading}
+        onConfirm={handleDisconnect}
+        onCancel={() => setConfirmDisconnect(false)}
+      />
     </div>
   );
 }

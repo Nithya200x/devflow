@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiAlertTriangle, FiActivity, FiClock, FiTrendingUp, FiBarChart2, FiLayers, FiEye } from 'react-icons/fi';
+import { FiAlertTriangle, FiActivity, FiClock, FiTrendingUp, FiBarChart2, FiLayers } from 'react-icons/fi';
 import { EmptyState } from '../../components/Common/EmptyState';
 import { StatCard } from '../../components/Cards/StatCard';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import * as orchestrationService from '../../services/orchestrationService';
+import { formatDate } from '../../utils/helpers';
 
 export default function OrchestrationDashboard() {
   const navigate = useNavigate();
@@ -30,7 +31,7 @@ export default function OrchestrationDashboard() {
     }
   }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;
@@ -125,7 +126,7 @@ export default function OrchestrationDashboard() {
               <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>{latestIncident.summary}</p>
               {latestIncident.repository && <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{latestIncident.repository}{latestIncident.build_number ? ` · build #${latestIncident.build_number}` : ''}</p>}
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
-                {latestIncident.created_at ? new Date(latestIncident.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''}
+                {latestIncident.created_at ? formatDate(latestIncident.created_at) : ''}
               </p>
             </div>
           ) : (

@@ -150,3 +150,27 @@ class GitRepository(db.Model):
     webhook_enabled = db.Column(db.Boolean, default=False)
     connected_by = db.Column(db.String(80), db.ForeignKey('user.username'), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), default=now)
+
+
+class NotificationProviderConfig(db.Model):
+    __tablename__ = 'notification_provider_config'
+    id = db.Column(db.Integer, primary_key=True)
+    provider_name = db.Column(db.String(50), unique=True, nullable=False)
+    enabled = db.Column(db.Boolean, default=False)
+    min_severity = db.Column(db.String(20), default="medium")
+    config_json = db.Column(db.Text, default="{}")
+    updated_at = db.Column(db.DateTime(timezone=True), default=now, onupdate=now)
+
+
+class NotificationDeliveryLog(db.Model):
+    __tablename__ = 'notification_delivery_log'
+    id = db.Column(db.Integer, primary_key=True)
+    provider_name = db.Column(db.String(50), nullable=False, index=True)
+    event_type = db.Column(db.String(50), nullable=False)
+    incident_id = db.Column(db.String(50), nullable=True, index=True)
+    severity = db.Column(db.String(20), default="")
+    recipient = db.Column(db.String(255), default="")
+    status = db.Column(db.String(20), nullable=False, default="sent")
+    error_message = db.Column(db.Text, default="")
+    payload_summary = db.Column(db.String(500), default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=now)

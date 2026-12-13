@@ -1,12 +1,11 @@
-import { createContext, useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+import { AuthContext } from './auth-context';
 import {
   clearAuthStorage,
   getTokenFromStorage,
   getUserFromStorage,
   isTokenExpired,
 } from '../utils/helpers';
-
-export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => {

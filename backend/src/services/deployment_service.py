@@ -1,7 +1,5 @@
 import json
 import logging
-import os
-from datetime import datetime, timezone
 
 from extensions import db
 from models import Deployment, ConnectedProject, User

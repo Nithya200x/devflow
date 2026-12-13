@@ -3,7 +3,7 @@ import {
   FiLayout, FiBox, FiGitBranch, FiGithub, FiServer, FiAlertTriangle,
   FiActivity, FiCpu, FiBarChart2, FiShield, FiLogOut,
   FiLayers, FiTerminal, FiMonitor, FiClock, FiTrendingUp, FiTool,
-  FiBell,
+  FiBell, FiSend, FiCompass, FiGrid,
 } from 'react-icons/fi';
 import { useAuth } from '../../hooks/useAuth';
 import { getInitials } from '../../utils/helpers';
@@ -21,9 +21,12 @@ const NAV_SECTIONS = [
     label: 'Operations',
     items: [
       { path: '/deployments', label: 'Deployments', icon: FiTerminal },
+      { path: '/orchestration', label: 'Orchestration', icon: FiCompass },
       { path: '/orchestration/incidents', label: 'Incidents', icon: FiAlertTriangle },
       { path: '/orchestration/root-cause', label: 'AI Analysis', icon: FiActivity },
+      { path: '/orchestration/notifications', label: 'Notifications', icon: FiSend },
       { path: '/monitoring', label: 'Observability', icon: FiBarChart2 },
+      { path: '/monitoring/dashboards', label: 'Dashboards', icon: FiGrid },
       { path: '/monitoring/alerts', label: 'Alertmanager', icon: FiBell },
     ],
   },
@@ -54,7 +57,9 @@ export function Sidebar() {
   const { user, logout } = useAuth();
 
   const isActive = (path) => {
-    if (path === '/') return location.pathname === '/' ? 'active' : '';
+    if (['/', '/orchestration', '/monitoring', '/github'].includes(path)) {
+      return location.pathname === path ? 'active' : '';
+    }
     return location.pathname.startsWith(path) ? 'active' : '';
   };
 

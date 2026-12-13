@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { FiActivity, FiBarChart2, FiPieChart, FiAlertTriangle, FiLayers, FiCpu, FiHardDrive, FiChevronRight } from 'react-icons/fi';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
-import { StatusBadge, getStatusColor } from '../../components/Common/StatusBadge';
+import { StatusBadge } from '../../components/Common/StatusBadge';
+import { getStatusColor } from '../../components/Common/statusUtils';
 import * as prometheusService from '../../services/prometheusService';
 import * as grafanaService from '../../services/grafanaService';
 import * as alertmanagerService from '../../services/alertmanagerService';
@@ -50,7 +51,7 @@ export default function MonitoringDashboard() {
     }
   }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;

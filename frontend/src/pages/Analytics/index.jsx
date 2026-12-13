@@ -1,12 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { FiTrendingUp, FiBarChart2, FiPieChart, FiActivity, FiCpu, FiHardDrive, FiAlertTriangle } from 'react-icons/fi';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import * as analyticsService from '../../services/analyticsService';
 import { StatCard } from '../../components/Cards/StatCard';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 
-const COLORS = ['#22c55e', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'];
 
 export default function AnalyticsDashboard() {
   const [data, setData] = useState(null);
@@ -26,7 +25,7 @@ export default function AnalyticsDashboard() {
     }
   }, [days]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;

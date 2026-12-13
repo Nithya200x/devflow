@@ -12,20 +12,8 @@ export const getIncident = (id) =>
 export const resolveIncident = (id, notes = '') =>
   api.post(`/orchestration/incidents/${id}/resolve`, { notes }).then(r => r.data);
 
-export const mergeIncidents = (primaryId, secondaryIds) =>
-  api.post('/orchestration/incidents/merge', { primary_id: primaryId, secondary_ids: secondaryIds }).then(r => r.data);
-
-export const ingestEvent = (eventType, metadata = {}) =>
-  api.post('/orchestration/events', { event_type: eventType, metadata }).then(r => r.data);
-
-export const getEventHistory = (params = {}) =>
-  api.get('/orchestration/history', { params }).then(r => r.data);
-
-export const getCollectors = () =>
-  api.get('/orchestration/collectors').then(r => r.data);
-
-export const getSeverityRules = () =>
-  api.get('/orchestration/severity/rules').then(r => r.data);
+export const getEventHistory = (params = {}, options = {}) =>
+  api.get('/orchestration/history', { params, ...options }).then(r => r.data);
 
 export const triggerAnalysis = (incidentId) =>
   api.post(`/orchestration/incidents/${incidentId}/analyze`).then(r => r.data);
@@ -39,5 +27,14 @@ export const listAnalyses = () =>
 export const listDbAnalyses = () =>
   api.get('/orchestration/ai/analyses/db').then(r => r.data);
 
-export const getDbAnalysis = (incidentId) =>
-  api.get(`/orchestration/ai/analyses/db/${incidentId}`).then(r => r.data);
+export const getNotificationProviders = () =>
+  api.get('/orchestration/notifications/providers').then(r => r.data);
+
+export const updateNotificationProvider = (providerName, payload) =>
+  api.patch(`/orchestration/notifications/providers/${providerName}`, payload).then(r => r.data);
+
+export const sendTestNotification = (payload = {}) =>
+  api.post('/orchestration/notifications/test', payload).then(r => r.data);
+
+export const getNotificationLogs = (limit = 50) =>
+  api.get('/orchestration/notifications/logs', { params: { limit } }).then(r => r.data);

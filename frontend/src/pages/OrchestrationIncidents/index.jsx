@@ -1,49 +1,65 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiEye, FiCheckCircle } from 'react-icons/fi';
+import { FiEye, FiCheckCircle, FiRefreshCw } from 'react-icons/fi';
 import * as orchestrationService from '../../services/orchestrationService';
+import { formatDate } from '../../utils/helpers';
+import { useToast } from '../../components/Notifications/toastContext';
 import { DataTable } from '../../components/Tables/DataTable';
+import { ConfirmDialog } from '../../components/Common/ConfirmDialog';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
-import { EmptyState } from '../../components/Common/EmptyState';
 
 export default function OrchestrationIncidents() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [severityFilter, setSeverityFilter] = useState('all');
+  const [confirmResolveId, setConfirmResolveId] = useState(null);
+  const [resolving, setResolving] = useState(false);
 
   const fetchIncidents = useCallback(async () => {
     try {
-      const data = await orchestrationService.getIncidents();
-      setIncidents(data);
+      const params = {};
+      if (statusFilter !== 'all') params.status = statusFilter;
+      if (severityFilter !== 'all') params.severity = severityFilter;
+      const data = await orchestrationService.getIncidents(params);
+      setIncidents(Array.isArray(data) ? data : []);
       setError(null);
     } catch (err) {
       setError(err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [statusFilter, severityFilter]);
 
-  useEffect(() => { fetchIncidents(); }, [fetchIncidents]);
+  useEffect(() => { (async () => { await fetchIncidents(); })(); }, [fetchIncidents]);
 
-  const resolveIncident = async (id) => {
+  const handleConfirmResolve = async () => {
+    if (!confirmResolveId) return;
+    setResolving(true);
     try {
-      await orchestrationService.resolveIncident(id);
+      await orchestrationService.resolveIncident(confirmResolveId);
+      toast.success(`Incident ${confirmResolveId} resolved`);
+      setConfirmResolveId(null);
       await fetchIncidents();
     } catch (err) {
-      setError(err);
+      toast.error(err?.response?.data?.msg || 'Failed to resolve incident');
+    } finally {
+      setResolving(false);
     }
   };
 
   const columns = [
-    { key: 'incident_id', label: 'ID', style: { color: 'var(--text-secondary)' }, render: (row) => row.incident_id },
+    { key: 'incident_id', label: 'ID', style: { color: 'var(--text-secondary)', fontFamily: 'monospace' }, render: (row) => row.incident_id },
     { key: 'summary', label: 'Summary', render: (row) => <strong>{row.summary}</strong> },
     { key: 'severity', label: 'Severity', render: (row) => <span className={`badge ${row.severity === 'critical' ? 'danger' : row.severity === 'high' ? 'warning' : 'neutral'}`}>{row.severity}</span> },
     { key: 'category', label: 'Category', render: (row) => <span className="badge neutral">{row.category || 'N/A'}</span> },
     { key: 'repository', label: 'Repository', style: { color: 'var(--text-secondary)' }, render: (row) => row.repository || '—' },
     { key: 'status', label: 'Status', render: (row) => <span className={`badge ${row.status === 'resolved' ? 'success' : row.status === 'open' ? 'warning' : 'neutral'}`}>{row.status}</span> },
-    { key: 'created_at', label: 'Created', style: { color: 'var(--text-secondary)' }, render: (row) => row.created_at ? new Date(row.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—' },
+    { key: 'created_at', label: 'Created', style: { color: 'var(--text-secondary)' }, render: (row) => row.created_at ? formatDate(row.created_at) : '—' },
     {
       key: 'actions', label: 'Actions',
       render: (row) => (
@@ -52,7 +68,7 @@ export default function OrchestrationIncidents() {
             <FiEye size={14} /> View
           </button>
           {row.status !== 'resolved' && (
-            <button className="btn btn-success" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => resolveIncident(row.incident_id)}>
+            <button className="btn btn-success" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }} onClick={() => setConfirmResolveId(row.incident_id)}>
               <FiCheckCircle size={14} /> Resolve
             </button>
           )}
@@ -63,7 +79,6 @@ export default function OrchestrationIncidents() {
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchIncidents} />;
-  if (!incidents.length) return <EmptyState message="No orchestration incidents found" />;
 
   return (
     <div>
@@ -72,8 +87,53 @@ export default function OrchestrationIncidents() {
           <h1 className="page-title">Orchestration Incidents</h1>
           <p className="page-subtitle">Incidents generated by the orchestration engine from correlated DevOps events.</p>
         </div>
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ fontSize: '0.82rem', padding: '0.4rem 0.7rem' }}
+          >
+            <option value="all">All Statuses</option>
+            <option value="open">Open</option>
+            <option value="investigating">Investigating</option>
+            <option value="resolved">Resolved</option>
+          </select>
+          <select
+            aria-label="Filter by severity"
+            value={severityFilter}
+            onChange={(e) => setSeverityFilter(e.target.value)}
+            style={{ fontSize: '0.82rem', padding: '0.4rem 0.7rem' }}
+          >
+            <option value="all">All Severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <button className="btn btn-secondary btn-sm" onClick={fetchIncidents}>
+            <FiRefreshCw size={14} /> Refresh
+          </button>
+        </div>
       </div>
-      <DataTable columns={columns} data={incidents} />
+
+      <DataTable
+        columns={columns}
+        data={incidents}
+        searchPlaceholder="Search incidents..."
+        emptyMessage="No orchestration incidents match the selected filters."
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmResolveId)}
+        title="Resolve Incident"
+        message={`Mark incident ${confirmResolveId} as resolved?`}
+        confirmLabel="Resolve"
+        variant="primary"
+        loading={resolving}
+        onConfirm={handleConfirmResolve}
+        onCancel={() => setConfirmResolveId(null)}
+      />
     </div>
   );
 }

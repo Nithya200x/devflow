@@ -6,6 +6,7 @@ from orchestration.correlation.correlation_service import CorrelationService
 from orchestration.events.event_types import (
     EventType,
     IncidentCreated,
+    IncidentResolved,
     OrchestrationEvent,
 )
 from orchestration.incident.incident_service import IncidentService
@@ -14,7 +15,6 @@ from orchestration.interfaces.notification_interface import NotificationService
 from orchestration.models.incident import (
     Evidence,
     OrchestrationIncident,
-    TimelineEntry,
     UnifiedIncidentContext,
 )
 from orchestration.severity.severity_engine import SeverityEngine
@@ -159,6 +159,12 @@ class OrchestrationService:
         except Exception as e:
             logger.warning(f"Failed to publish IncidentCreated event: {e}")
 
+        try:
+            from orchestration.notifications.manager import notify_incident_created
+            notify_incident_created(self.notification_service, incident)
+        except Exception as e:
+            logger.warning(f"Failed to send IncidentCreated notifications: {e}")
+
         logger.info("=== EXECUTION ORDER: Triggering AI analysis [7. AI thread start] ===")
         try:
             from orchestration.ai.service import trigger_ai_analysis
@@ -279,9 +285,26 @@ class OrchestrationService:
         return self.incident_service.get_all_incidents(status, severity)
 
     def resolve_incident(
-        self, incident_id: str, notes: str = ""
+        self, incident_id: str, resolution_notes: str = ""
     ) -> Optional[OrchestrationIncident]:
-        return self.incident_service.resolve_incident(incident_id, notes)
+        incident = self.incident_service.resolve_incident(incident_id, resolution_notes)
+        if not incident:
+            return None
+        try:
+            resolved_event = IncidentResolved(
+                incident_id=incident.incident_id,
+                resolution_notes=resolution_notes,
+                metadata={"severity": incident.severity, "summary": incident.summary},
+            )
+            self.event_service.dispatch(resolved_event)
+        except Exception as e:
+            logger.warning(f"Failed to publish IncidentResolved event: {e}")
+        try:
+            from orchestration.notifications.manager import notify_incident_resolved
+            notify_incident_resolved(self.notification_service, incident)
+        except Exception as e:
+            logger.warning(f"Failed to send IncidentResolved notifications: {e}")
+        return incident
 
     def merge_incidents(
         self, primary_id: str, secondary_ids: List[str]

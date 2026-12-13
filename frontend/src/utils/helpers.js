@@ -1,19 +1,19 @@
 export const formatDate = (dateStr) => {
   if (!dateStr) return '';
   const d = new Date(dateStr);
-  return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  return d.toLocaleString('en-IN');
 };
 
 export const formatDateShort = (dateStr) => {
   if (!dateStr) return '';
   const d = new Date(dateStr);
-  return d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
+  return d.toLocaleDateString('en-IN');
 };
 
 export const formatTime = (dateStr) => {
   if (!dateStr) return '';
   const d = new Date(dateStr);
-  return d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
+  return d.toLocaleTimeString('en-IN');
 };
 
 export const getInitials = (username) => {

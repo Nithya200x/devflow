@@ -2,7 +2,7 @@ import logging
 import time
 from flask import Blueprint, jsonify
 from flask_jwt_extended import jwt_required
-from utils.environment import make_service_status, get_environment, get_environment_display
+from utils.environment import make_service_status, get_environment_display
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
-import { FiClock, FiGitBranch, FiBox, FiLayers, FiBarChart2, FiAlertTriangle, FiCheckCircle, FiXCircle, FiActivity, FiCpu, FiServer } from 'react-icons/fi';
+import { useState, useCallback } from 'react';
+import { FiClock, FiGitBranch, FiBox, FiLayers, FiAlertTriangle, FiCheckCircle, FiXCircle, FiActivity, FiCpu, FiServer } from 'react-icons/fi';
 import * as orchestrationService from '../../services/orchestrationService';
+import { usePolling } from '../../hooks/usePolling';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { EmptyState } from '../../components/Common/EmptyState';
@@ -57,23 +58,21 @@ export default function ActivityTimeline() {
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all');
 
-  const fetchEvents = useCallback(async () => {
+  const fetchEvents = useCallback(async (signal) => {
     try {
-      const data = await orchestrationService.getEventHistory();
+      const data = await orchestrationService.getEventHistory({}, signal ? { signal } : {});
+      if (signal?.aborted) return;
       setEvents(Array.isArray(data) ? data : data.events || []);
       setError(null);
     } catch (err) {
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED' || signal?.aborted) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchEvents();
-    const interval = setInterval(fetchEvents, 15000);
-    return () => clearInterval(interval);
-  }, [fetchEvents]);
+  usePolling(fetchEvents, 15000);
 
   const filtered = filter === 'all' ? events : events.filter(e => e.event_type === filter);
 

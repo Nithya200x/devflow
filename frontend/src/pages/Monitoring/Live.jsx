@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FiArrowLeft, FiMonitor, FiExternalLink, FiRefreshCw,
   FiActivity, FiAlertTriangle, FiClock, FiCpu, FiCheckCircle
 } from 'react-icons/fi';
 import { StatCard } from '../../components/Cards/StatCard';
+import { usePolling } from '../../hooks/usePolling';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { getMetricsSummary } from '../../services/metricsService';
@@ -15,29 +16,24 @@ export default function MetricsDashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const intervalRef = useRef(null);
 
   const dashboardUrl = config.GRAFANA_DASHBOARD_URL;
 
-  const fetchMetrics = useCallback(async () => {
+  const fetchMetrics = useCallback(async (signal) => {
     try {
-      const result = await getMetricsSummary();
+      const result = await getMetricsSummary(signal ? { signal } : {});
+      if (signal?.aborted) return;
       setData(result);
       setError(null);
     } catch (err) {
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED' || signal?.aborted) return;
       setError(err);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchMetrics();
-    intervalRef.current = setInterval(fetchMetrics, 30000);
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
-  }, [fetchMetrics]);
+  usePolling(fetchMetrics, 30000);
 
   const handleRefresh = () => {
     setLoading(true);
@@ -47,7 +43,6 @@ export default function MetricsDashboard() {
   const s = data || {};
   const status = s.status || 'no_data';
   const requests = s.requests || 0;
-  const errors = s.errors || 0;
   const errorRate = s.errorRate || 0;
   const avgLatency = s.avgLatency || 0;
   const activeRequests = s.activeRequests || 0;

@@ -11,7 +11,6 @@ from orchestration.models.incident import (
     OrchestrationIncident,
     TimelineEntry,
 )
-from utils.time import now
 
 logger = logging.getLogger(__name__)
 

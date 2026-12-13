@@ -272,9 +272,9 @@ def connect_repo():
 
     # Fetch and cache initial GitHub data for the project overview
     try:
-        commits = gh.get_commits(owner, name, per_page=5)
-        branches = gh.get_branches(owner, name)
-        prs = gh.get_pull_requests(owner, name, state="all")
+        gh.get_commits(owner, name, per_page=5)
+        gh.get_branches(owner, name)
+        gh.get_pull_requests(owner, name, state="all")
     except Exception as e:
         logger.warning(f"Failed to cache initial GH data for {repo.full_name}: {e}")
 
@@ -509,7 +509,6 @@ def repo_branches(repo_id):
         branch_name = b["name"]
         protected = b.get("protected", False)
         last_commit_sha = b.get("commit", {}).get("sha", "")
-        last_commit_url = b.get("commit", {}).get("url", "")
         result.append({
             "name": branch_name,
             "protected": protected,

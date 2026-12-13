@@ -2,9 +2,14 @@ import inspect
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
-from extensions import db, retry_on_db_disconnect
+from extensions import retry_on_db_disconnect
 from orchestration.models.event_store import AIAnalysisStore
-from schemas.validators import OrchestrationEventSchema, load_or_errors
+from schemas.validators import (
+    NotificationProviderUpdateSchema,
+    NotificationTestSchema,
+    OrchestrationEventSchema,
+    load_or_errors,
+)
 from utils.rbac import admin_required
 from utils.time import to_iso
 
@@ -47,8 +52,6 @@ def ingest_event():
 
     event_type = cleaned["event_type"]
     project_id = cleaned.get("project_id")
-    repository_owner = cleaned.get("repository_owner")
-    repository_name = cleaned.get("repository_name")
     metadata = cleaned.get("metadata") or {}
 
     event_map = {
@@ -278,3 +281,58 @@ def update_detector_config(trigger_key):
         return jsonify({"msg": f"Unknown trigger: {trigger_key}"}), 404
 
     return jsonify({"message": "Config updated", "config": updated}), 200
+
+
+@orchestration_bp.route("/notifications/providers", methods=["GET"])
+@jwt_required()
+def list_notification_providers():
+    from orchestration.notifications.manager import get_provider_configs
+    providers = get_provider_configs(_service.notification_service)
+    return jsonify({"providers": providers}), 200
+
+
+@orchestration_bp.route("/notifications/providers/<provider_name>", methods=["PATCH"])
+@jwt_required()
+def update_notification_provider(provider_name):
+    from orchestration.notifications.manager import update_provider_config
+    data = request.get_json()
+    cleaned, errors = load_or_errors(NotificationProviderUpdateSchema(), data)
+    if errors:
+        return jsonify({"msg": "Validation failed", "errors": errors}), 400
+
+    updated = update_provider_config(
+        _service.notification_service,
+        provider_name=provider_name,
+        enabled=cleaned.get("enabled"),
+        min_severity=cleaned.get("min_severity"),
+        config_updates=cleaned.get("config"),
+    )
+    if updated is None:
+        return jsonify({"msg": f"Unknown notification provider: {provider_name}"}), 404
+    return jsonify({"message": "Provider updated", "provider": updated}), 200
+
+
+@orchestration_bp.route("/notifications/test", methods=["POST"])
+@jwt_required()
+def trigger_test_notification():
+    from orchestration.notifications.manager import send_test_notification
+    data = request.get_json() or {}
+    cleaned, errors = load_or_errors(NotificationTestSchema(), data)
+    if errors:
+        return jsonify({"msg": "Validation failed", "errors": errors}), 400
+
+    results = send_test_notification(
+        _service.notification_service,
+        provider_name=cleaned.get("provider_name"),
+        recipient=cleaned.get("recipient", ""),
+    )
+    return jsonify({"results": results}), 200
+
+
+@orchestration_bp.route("/notifications/logs", methods=["GET"])
+@jwt_required()
+def list_notification_logs():
+    from orchestration.notifications.manager import get_delivery_logs
+    limit = request.args.get("limit", 50, type=int)
+    logs = get_delivery_logs(limit=limit)
+    return jsonify({"logs": logs}), 200

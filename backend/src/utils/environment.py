@@ -1,6 +1,4 @@
 import os
-import sys
-import socket
 
 DETECTED_ENV = None
 DETECTED_RUNNING_IN = None
@@ -9,8 +7,6 @@ DETECTED_RUNNING_IN = None
 def detect_environment():
     global DETECTED_ENV, DETECTED_RUNNING_IN
 
-    hostname = socket.gethostname()
-    
     # Render detection
     if os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"):
         DETECTED_ENV = "render"
@@ -112,7 +108,7 @@ HEALTH_DISPLAY_NAMES = {
 
 
 def make_service_status(connected, service_name, is_local_service=False, error=None, status_override=None):
-    env = get_environment()
+    get_environment()
     running_in = get_running_in()
 
     if status_override:
@@ -134,13 +130,13 @@ def make_service_status(connected, service_name, is_local_service=False, error=N
         if "401" in err_str or "403" in err_str or "unauthorized" in err_str or "authentication" in err_str or "invalid key" in err_str or "invalid_api_key" in err_str:
             return {
                 "status": "authentication_failed",
-                "detail": f"Authentication failed: The API key or credentials are invalid.",
+                "detail": "Authentication failed: The API key or credentials are invalid.",
                 "environment": get_environment_display(),
             }
         if "timeout" in err_str or "timed out" in err_str:
             return {
                 "status": "unreachable",
-                "detail": f"Connection timed out: The service is not responding.",
+                "detail": "Connection timed out: The service is not responding.",
                 "environment": get_environment_display(),
             }
         if "refused" in err_str or "111" in err_str or "connection refused" in err_str:
@@ -158,13 +154,13 @@ def make_service_status(connected, service_name, is_local_service=False, error=N
                 }
             return {
                 "status": "connection_failed",
-                "detail": f"Connection refused: The service is not running or not reachable.",
+                "detail": "Connection refused: The service is not running or not reachable.",
                 "environment": get_environment_display(),
             }
         if "nodename nor servname provided" in err_str or "getaddrinfo" in err_str or "name resolution" in err_str:
             return {
                 "status": "unreachable",
-                "detail": f"DNS resolution failed: The service hostname could not be resolved.",
+                "detail": "DNS resolution failed: The service hostname could not be resolved.",
                 "environment": get_environment_display(),
             }
         if "ssl" in err_str and ("eof" in err_str or "handshake" in err_str):
@@ -176,7 +172,7 @@ def make_service_status(connected, service_name, is_local_service=False, error=N
         if "429" in err_str or "quota" in err_str or "rate limit" in err_str:
             return {
                 "status": "unreachable",
-                "detail": f"API rate limit exceeded or quota reached.",
+                "detail": "API rate limit exceeded or quota reached.",
                 "environment": get_environment_display(),
             }
 

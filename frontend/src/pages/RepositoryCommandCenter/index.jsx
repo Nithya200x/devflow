@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import {
   FiGitBranch, FiStar, FiCode, FiExternalLink, FiCpu, FiServer,
   FiBox, FiActivity, FiAlertTriangle, FiCheckCircle, FiX, FiArrowUp,
@@ -8,9 +8,13 @@ import {
 } from 'react-icons/fi';
 import * as projectService from '../../services/projectService';
 import * as deploymentService from '../../services/deploymentService';
+import * as githubService from '../../services/githubService';
 import { getMetricsSummary } from '../../services/metricsService';
 import * as pipelineService from '../../services/pipelineService';
 import { getHealthScore } from '../../services/repositoryHealthService';
+import { usePolling } from '../../hooks/usePolling';
+import { useToast } from '../../components/Notifications/toastContext';
+import { formatDate as formatDateUtil, formatTime as formatTimeUtil } from '../../utils/helpers';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { Breadcrumbs } from '../../components/Repository/Breadcrumbs';
@@ -173,7 +177,7 @@ function OverviewTab({ overview }) {
                 <div className="activity-text">{gh.latest_commit || 'Repository connected'}</div>
                 <div className="activity-time">
                   {gh.latest_commit_author && <><FiUser size={11} /> {gh.latest_commit_author} · </>}
-                  {gh.latest_commit_date && new Date(gh.latest_commit_date).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                  {gh.latest_commit_date && formatDateUtil(gh.latest_commit_date)}
                   {gh.latest_commit_sha && <> · <code>{gh.latest_commit_sha}</code></>}
                 </div>
               </div>
@@ -265,12 +269,10 @@ function PipelineTab({ overview }) {
   const [error, setError] = useState(null);
 
   const projectId = p.id;
+  const isActive = !!(projectId && github.connected);
 
   useEffect(() => {
-    if (!projectId || !github.connected) {
-      setLoading(false);
-      return;
-    }
+    if (!isActive) return undefined;
     let cancelled = false;
     (async () => {
       try {
@@ -293,7 +295,7 @@ function PipelineTab({ overview }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [projectId, github.connected]);
+  }, [isActive, projectId]);
 
   function conclusionBadge(conclusion) {
     if (conclusion === 'success') return 'success';
@@ -318,7 +320,7 @@ function PipelineTab({ overview }) {
 
   function formatDate(iso) {
     if (!iso) return '-';
-    return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    return formatDateUtil(iso);
   }
 
   return (
@@ -363,7 +365,7 @@ function PipelineTab({ overview }) {
             <h3>Connect GitHub to view pipelines</h3>
             <p>Link your GitHub account in the GitHub tab to see Actions workflow runs</p>
           </div>
-        ) : loading ? (
+        ) : isActive && loading ? (
           <LoadingSpinner text="Loading workflow runs..." />
         ) : error ? (
           <div className="repo-meta-item" style={{ justifyContent: 'center', padding: '0.75rem' }}>
@@ -628,7 +630,7 @@ function MetricsTab({ overview }) {
     }
   }, []);
 
-  useEffect(() => { fetchSummary(); }, [fetchSummary]);
+  useEffect(() => { (async () => { await fetchSummary(); })(); }, [fetchSummary]);
 
   const prom = overview.prometheus || {};
   const isConfigured = prom.configured;
@@ -901,32 +903,41 @@ function LoadingState() {
 export default function RepositoryCommandCenter() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [overview, setOverview] = useState(null);
   const [healthScore, setHealthScore] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [activeTab, setActiveTab] = useState('overview');
+  const tabParam = searchParams.get('tab');
+  const activeTab = TABS.some((t) => t.key === tabParam) ? tabParam : 'overview';
+  const setActiveTab = useCallback((tabKey) => {
+    setSearchParams({ tab: tabKey }, { replace: true });
+  }, [setSearchParams]);
   const [lastRefresh, setLastRefresh] = useState(null);
   const [deployNotice, setDeployNotice] = useState(null);
   const [deploying, setDeploying] = useState(false);
+  const [repoDbId, setRepoDbId] = useState(null);
   const hasLoadedRef = useRef(false);
-  const pollingRef = useRef(null);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (signal) => {
     try {
-      const data = await projectService.getProjectOverview(id);
+      const data = await projectService.getProjectOverview(id, signal ? { signal } : {});
+      if (signal?.aborted) return;
       setOverview(data);
       hasLoadedRef.current = true;
       setError(null);
       setLastRefresh(new Date());
     } catch (err) {
+      if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED' || signal?.aborted) return;
       if (!hasLoadedRef.current) setError(err);
     }
   }, [id]);
 
-  const fetchHealthScore = useCallback(async () => {
+  const fetchHealthScore = useCallback(async (signal) => {
     try {
-      const hs = await getHealthScore(id);
+      const hs = await getHealthScore(id, signal ? { signal } : {});
+      if (signal?.aborted) return;
       setHealthScore(hs);
     } catch {
       // health score is non-critical
@@ -966,29 +977,43 @@ export default function RepositoryCommandCenter() {
         environment: 'production',
       });
       setDeployNotice({ type: 'success', text: `Deployment triggered on branch "${branch}".` });
+      toast.success(`Deployment triggered on branch "${branch}"`);
       await fetchData();
       setActiveTab('pipeline');
     } catch (err) {
+      const msg = err?.response?.data?.msg || 'Failed to trigger deployment.';
       setDeployNotice({
         type: 'error',
-        text: err?.response?.data?.msg || 'Failed to trigger deployment.',
+        text: msg,
       });
+      toast.error(msg);
     } finally {
       setDeploying(false);
     }
-  }, [id, overview, fetchData]);
+  }, [id, overview, fetchData, setActiveTab, toast]);
 
-  useEffect(() => { fetchWithLoading(); }, [fetchWithLoading]);
+  useEffect(() => { (async () => { await fetchWithLoading(); })(); }, [fetchWithLoading]);
 
+  const owner = overview?.project?.owner;
+  const repoName = overview?.project?.name;
+  const effectiveRepoDbId = owner && repoName ? repoDbId : null;
   useEffect(() => {
-    pollingRef.current = setInterval(() => {
-      fetchData();
-      fetchHealthScore();
-    }, 30000);
-    return () => {
-      if (pollingRef.current) clearInterval(pollingRef.current);
-    };
-  }, [fetchData, fetchHealthScore]);
+    if (!owner || !repoName) return undefined;
+    let cancelled = false;
+    githubService.getConnectedRepos()
+      .then((list) => {
+        if (cancelled) return;
+        const match = (list || []).find((r) => r.owner === owner && r.name === repoName);
+        setRepoDbId(match?.id || null);
+      })
+      .catch(() => { if (!cancelled) setRepoDbId(null); });
+    return () => { cancelled = true; };
+  }, [owner, repoName]);
+
+  usePolling((signal) => {
+    fetchData(signal);
+    fetchHealthScore(signal);
+  }, 30000);
 
   if (loading) return <LoadingState />;
   if (error) return <NetworkError error={error} onRetry={fetchWithLoading} />;
@@ -1072,6 +1097,11 @@ export default function RepositoryCommandCenter() {
                   <FiExternalLink size={14} /> GitHub
                 </a>
               )}
+              {effectiveRepoDbId && (
+                <Link to={`/github/repos/${effectiveRepoDbId}`} className="repo-meta-item" style={{ color: 'var(--accent-cyan)', textDecoration: 'none' }}>
+                  <FiGitBranch size={14} /> Repository
+                </Link>
+              )}
             </div>
           </div>
           <div style={{ textAlign: 'center' }}>
@@ -1092,10 +1122,10 @@ export default function RepositoryCommandCenter() {
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem' }}>
           <div className="repo-dates">
-            {gh.latest_commit_date && <span><FiClock size={12} style={{ marginRight: '0.3rem', display: 'inline' }} /> Latest commit: {new Date(gh.latest_commit_date).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>}
+            {gh.latest_commit_date && <span><FiClock size={12} style={{ marginRight: '0.3rem', display: 'inline' }} /> Latest commit: {formatDateUtil(gh.latest_commit_date)}</span>}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-            {lastRefresh && <span><FiRefreshCw size={11} style={{ marginRight: '0.2rem', display: 'inline' }} /> Updated {new Date(lastRefresh).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>}
+            {lastRefresh && <span><FiRefreshCw size={11} style={{ marginRight: '0.2rem', display: 'inline' }} /> Updated {formatTimeUtil(lastRefresh)}</span>}
             <button className="btn btn-ghost btn-sm" onClick={fetchData} title="Refresh now" style={{ padding: '0.25rem' }}>
               <FiRefreshCw size={14} />
             </button>

@@ -10,15 +10,15 @@ In the modern software industry, organizations are increasingly adopting cloud-n
 
 However, as organizations adopt more tools, their toolchains become fragmented. A typical engineering workflow today spans version control systems such as GitHub, build automation servers such as Jenkins, container engines such as Docker, cluster orchestrators such as Kubernetes, and monitoring stacks such as Prometheus and Grafana. Each of these tools provides powerful capabilities in isolation, but operating them together introduces significant overhead. Developers must switch between multiple dashboards, correlate events manually, and rely on tribal knowledge to understand the state of the system. When a build fails or a service degrades, engineers must manually piece together evidence from different sources to determine what went wrong, which increases the Mean Time to Resolution (MTTR) and reduces developer productivity.
 
-The DevFlow project addresses this fragmentation by building an Internal Developer Platform (IDP) that brings project management, deployment orchestration, cluster monitoring, incident management, and event-driven issue orchestration together under one unified, JWT-secured web interface. DevFlow provides a single pane of glass through which developers and platform engineers can connect GitHub repositories, trigger simulated CI/CD pipelines, observe cluster telemetry, track deployment and rollback operations, manage incidents, and view a correlated, severity-classified view of DevOps events. The platform is designed using platform engineering principles, with a clear separation between its frontend, backend services, orchestration engine, and data layer, and with all external tool integrations placed behind abstract interfaces so that the system remains extensible and independent of any specific provider.
+The DevFlow project addresses this fragmentation by building an Internal Developer Platform (IDP) that brings project management, deployment orchestration, cluster monitoring, incident management, and event-driven issue orchestration together under one unified, JWT-secured web interface. DevFlow provides a single pane of glass through which developers and platform engineers can connect GitHub repositories, trigger CI/CD pipelines via GitHub Actions workflow dispatch, observe cluster telemetry, track deployment and rollback operations, manage incidents, and view a correlated, severity-classified view of DevOps events. The platform is designed using platform engineering principles, with a clear separation between its frontend, backend services, orchestration engine, and data layer, and with all external tool integrations placed behind abstract interfaces so that the system remains extensible and independent of any specific provider.
 
-The central innovation of the project is its Issue Orchestration Engine, an event-driven subsystem that correlates events across the entire DevOps lifecycle. The engine defines fifteen standard event types spanning repository changes, build lifecycle, deployment lifecycle, and runtime health signals. A collector framework abstracts evidence gathering from GitHub, Jenkins, Docker, Kubernetes, Prometheus, and Grafana behind a common interface, and a correlation service merges events from multiple sources into a unified incident context. A configurable rule-based severity engine then classifies incidents, and an incident service manages the complete lifecycle from creation through resolution, merging, and archiving. The orchestration engine is deliberately designed with zero direct dependencies on external tools, making it future-proof for planned AI-powered root cause analysis and notification integrations.
+The central innovation of the project is its Issue Orchestration Engine, an event-driven subsystem that correlates events across the entire DevOps lifecycle. The engine defines twelve standard event types (represented by 19 concrete event classes) spanning repository changes, deployment lifecycle, and runtime health signals. A collector framework abstracts evidence gathering from GitHub (including GitHub Actions runs), Docker, Kubernetes, Prometheus, and Grafana behind a common interface, and a correlation service merges events from multiple sources into a unified incident context. A configurable rule-based severity engine then classifies incidents, and an incident service manages the complete lifecycle from creation through resolution, merging, and archiving. AI-powered root cause analysis (Groq/OpenAI-compatible/Ollama providers with a heuristic fallback, running on an async queue with deduplication and caching) and multi-provider notifications (Slack incoming webhook, generic webhook, and SMTP, with a database-backed delivery log) are implemented on top of the engine.
 
 ### 1.1 Problem Statement
 
 The primary problem addressed by this project is the fragmentation and lack of automation in modern DevOps workflows. Although individual tools such as GitHub, Jenkins, Docker, Kubernetes, and Prometheus are powerful, they operate in isolation and do not share a unified context. This leads to several critical difficulties. First, developers and operations engineers must manually switch between multiple tools and dashboards to understand the state of a delivery pipeline, which is time-consuming and error-prone. Second, when an incident occurs, evidence is scattered across many systems; correlating a failed build, a crashed container, and a CPU spike requires manual investigation that significantly increases the Mean Time to Resolution. Third, there is no automated mechanism that transforms raw operational events into structured, severity-classified incidents with an associated timeline and evidence trail. Fourth, security-sensitive operations such as repository connections and API access require consistent, auditable authentication, which fragmented toolchains rarely provide in a uniform way.
 
-The goal of this project is therefore to design and develop a cloud-native, microservices-based DevOps automation and issue orchestration platform that unifies these capabilities. The platform must provide secure JWT-based authentication, project and repository management, CI/CD deployment and rollback simulation, real-time cluster monitoring, incident management, and an event-driven orchestration engine capable of correlating events, classifying severity, and managing incident lifecycles. By consolidating these functions, the system aims to reduce manual overhead, accelerate incident response, and provide a scalable, extensible foundation for future automation and AI-assisted operations.
+The goal of this project is therefore to design and develop a cloud-native, microservices-based DevOps automation and issue orchestration platform that unifies these capabilities. The platform must provide secure JWT-based authentication, project and repository management, CI/CD deployment and rollback via GitHub Actions, real-time cluster monitoring, incident management, and an event-driven orchestration engine capable of correlating events, classifying severity, and managing incident lifecycles. By consolidating these functions, the system aims to reduce manual overhead, accelerate incident response, and provide a scalable, extensible foundation for future automation and AI-assisted operations.
 
 ### 1.2 Objectives
 
@@ -27,19 +27,19 @@ The primary objective of the proposed system is to develop a unified Internal De
 1. To design a layered, microservices-based architecture that separates the frontend, application services, orchestration engine, and data layer for maintainability and scalability.
 2. To implement secure JWT-based authentication with role-based access control, encrypted credential storage, and automatic session expiry handling.
 3. To provide project and GitHub repository management, including live repository metadata, commits, branches, pull requests, contributors, and release information.
-4. To implement a deployment and rollback engine that simulates CI/CD pipelines and tracks deployment status across environments with support for one-click rollback.
+4. To implement a deployment and rollback engine that triggers GitHub Actions workflow dispatches and tracks deployment status across environments with support for one-click rollback (admin-only).
 5. To build a cluster monitoring module that displays real-time CPU, memory, and pod metrics with live terminal-style log streaming.
 6. To implement an incident management module with severity tracking, status updates, and resolution workflows.
 7. To develop an event-driven Issue Orchestration Engine that defines standard DevOps event types, collects evidence through pluggable collectors, correlates events into a unified incident context, and classifies incidents using a configurable rule-based severity engine.
 8. To manage the complete incident lifecycle including creation, evidence attachment, timeline population, merging, resolution, closure, and archiving.
-9. To containerize the full stack using Docker and Docker Compose and to automate build, test, scanning, and deployment through a Jenkins pipeline with Kubernetes manifests and Kustomize overlays.
+9. To containerize the full stack using Docker and Docker Compose and to automate build, test, scanning, and deployment through GitHub Actions workflows with Kubernetes manifests and Kustomize overlays (Jenkins was in the original design).
 10. To develop interactive dashboards for platform monitoring, repository intelligence, deployment tracking, and orchestration statistics.
 
 ### 1.3 Relevance of the Problem
 
 Cloud-native adoption has become a strategic priority across industries including banking, e-commerce, healthcare, and software product companies. According to industry reports, the majority of organizations have begun implementing platform engineering practices, and internal developer platforms have been recognized as one of the most mature tools for driving platform engineering. At the same time, surveys indicate that developers spend several hours each day on non-core work such as manually inspecting builds, correlating failures, and chasing alerts across multiple dashboards. This wasted effort directly reduces engineering velocity and increases the cost of software delivery.
 
-The DevFlow platform directly addresses this relevance by automating the repetitive, cross-tool tasks that consume developer attention. By connecting repositories, simulating deployments, monitoring clusters, and orchestrating incidents from correlated events, the platform reduces context switching and provides structured visibility into the delivery lifecycle. The event-driven orchestration engine anticipates the industry trend toward AIOps, where machine learning and automation assist operators in detecting, correlating, and resolving incidents. Because all integrations in DevFlow are behind abstract interfaces, the platform can adopt AI-based root cause analysis, notification providers, and additional collectors without architectural change, making it a practical and scalable foundation for modern software delivery organizations.
+The DevFlow platform directly addresses this relevance by automating the repetitive, cross-tool tasks that consume developer attention. By connecting repositories, triggering deployments, monitoring clusters, and orchestrating incidents from correlated events, the platform reduces context switching and provides structured visibility into the delivery lifecycle. The event-driven orchestration engine anticipates the industry trend toward AIOps, where machine learning and automation assist operators in detecting, correlating, and resolving incidents. Because all integrations in DevFlow are behind abstract interfaces, the platform supports AI-based root cause analysis, notification providers, and additional collectors without architectural change, making it a practical and scalable foundation for modern software delivery organizations.
 
 ### 1.4 Technology Stack
 
@@ -48,18 +48,18 @@ The proposed system is developed using a modern, cloud-native technology stack t
 - **Programming Language: Python** — Used for backend development, REST API implementation, service logic, and the orchestration engine.
 - **Backend Framework: Flask 2.3** — A lightweight and extensible Python web framework used with Flask-SQLAlchemy, Flask-JWT-Extended, Flask-CORS, and Flask-Migrate to implement the application services and APIs.
 - **Frontend: React 19 with Vite** — Used to build a responsive, glassmorphic user interface with React Router for navigation, Recharts for data visualization, and React Icons for the iconography.
-- **Database: SQLite with SQLAlchemy ORM** — Stores users, projects, clusters, deployments, incidents, connected repositories, and orchestration event data. Alembic migrations manage schema evolution.
+- **Database: PostgreSQL with SQLAlchemy ORM** — PostgreSQL is the production database (Docker Compose); SQLite is the fallback for local development and tests. Stores users, projects, clusters, deployments, incidents, connected repositories, and orchestration event data. The schema is initialized automatically by SQLAlchemy.
 - **Authentication and Security: Flask-JWT-Extended, bcrypt, and cryptography** — JWT-based access tokens, hashed passwords, and Fernet encryption of GitHub tokens using a PBKDF2-derived key.
 - **Containerization: Docker and Docker Compose** — Containerized backend and frontend services with a shared network and persistent database volume.
-- **CI/CD: Jenkins Pipeline** — Automates checkout, testing, image building, Trivy vulnerability scanning, optional Cosign image signing, and Kubernetes deployment.
+- **CI/CD: GitHub Actions** — Backend pytest + ruff lint and frontend lint/test/build run on every push and pull request; deployments dispatch GitHub Actions workflows (workflow_dispatch). Jenkins was in the original design.
 - **Orchestration and Infrastructure: Kubernetes with Kustomize** — Declarative deployment manifests, service and ingress definitions, namespace management, TLS certificates, and environment-specific overlays.
 - **Observability: Prometheus and Grafana** — Custom PrometheusRule alerts, service monitors, and Grafana dashboards for monitoring the deployed application.
 
 ### 1.5 Scope of the System
 
-The scope of the proposed system encompasses the complete software delivery lifecycle within a single, integrated platform. On the frontend, the scope includes secure login, a platform overview dashboard, project management, deployment and rollback operations, cluster monitoring with live logs, incident tracking, GitHub repository connection and intelligence, and the full orchestration suite. On the backend, the scope covers authentication and authorization, project and repository services, deployment simulation, cluster telemetry, incident services, and the event-driven orchestration engine. The orchestration engine extends the scope to the automation of incident lifecycle management by defining standard DevOps event types, collecting evidence through pluggable collectors, correlating events, and classifying severity using configurable rules.
+The scope of the proposed system encompasses the complete software delivery lifecycle within a single, integrated platform. On the frontend, the scope includes secure login, a platform overview dashboard, project management, deployment and rollback operations, cluster monitoring with live logs, incident tracking, GitHub repository connection and intelligence, and the full orchestration suite. On the backend, the scope covers authentication and authorization, project and repository services, deployment orchestration, cluster telemetry, incident services, and the event-driven orchestration engine. The orchestration engine extends the scope to the automation of incident lifecycle management by defining standard DevOps event types, collecting evidence through pluggable collectors, correlating events, and classifying severity using configurable rules.
 
-In terms of deployment, the scope includes containerization with Docker Compose, an automated Jenkins CI/CD pipeline with security scanning and image signing, Kubernetes deployment manifests with Kustomize overlays for multiple environments, and Prometheus and Grafana observability. External integrations with GitHub, Jenkins, Docker, Kubernetes, Prometheus, and Grafana are defined through abstract interfaces, so the current implementation uses structured stubs that can be replaced with live connectors. The system is explicitly designed to support future AI-based root cause analysis, multi-channel notifications, and additional data sources without architectural change.
+In terms of deployment, the scope includes containerization with Docker Compose, automated GitHub Actions CI/CD workflows, Kubernetes deployment manifests with Kustomize overlays for multiple environments, and Prometheus and Grafana observability. External integrations with GitHub, Docker, Kubernetes, Prometheus, and Grafana are implemented as real collectors behind abstract interfaces. AI-based root cause analysis and multi-channel notifications are implemented.
 
 ---
 
@@ -145,7 +145,7 @@ The reviewed literature demonstrates the growing importance of container orchest
 
 ## CHAPTER 3 — PROPOSED MODEL
 
-The proposed Cloud-Native Microservices-Based DevOps Automation and Issue Orchestration Platform (DevFlow) is designed to provide a unified, secure, and extensible environment for managing the complete software delivery lifecycle. Unlike fragmented toolchains that require manual context switching, DevFlow consolidates project management, CI/CD orchestration, cluster monitoring, incident management, and event-driven issue orchestration into a single platform. The system follows a modular layered architecture that integrates a React-based frontend, a Flask backend, an event-driven orchestration engine, and a persistent data layer. DevOps events originating from sources such as GitHub, Jenkins, Docker, Kubernetes, and Prometheus are ingested, correlated, and classified into structured incidents that drive the entire incident lifecycle.
+The proposed Cloud-Native Microservices-Based DevOps Automation and Issue Orchestration Platform (DevFlow) is designed to provide a unified, secure, and extensible environment for managing the complete software delivery lifecycle. Unlike fragmented toolchains that require manual context switching, DevFlow consolidates project management, CI/CD orchestration, cluster monitoring, incident management, and event-driven issue orchestration into a single platform. The system follows a modular layered architecture that integrates a React-based frontend, a Flask backend, an event-driven orchestration engine, and a persistent data layer. DevOps events originating from sources such as GitHub, Docker, Kubernetes, and Prometheus are ingested, correlated, and classified into structured incidents that drive the entire incident lifecycle.
 
 ### 3.1 Architecture Design
 
@@ -157,9 +157,9 @@ The proposed system follows a layered architecture that separates presentation, 
 
 - **Orchestration Layer (Issue Orchestration Engine):** This layer implements the event-driven core of the platform. It defines standard DevOps event types, provides a collector framework that abstracts evidence gathering from external tools, correlates events into a unified incident context, applies a configurable rule-based severity engine, and manages the complete incident lifecycle from creation through resolution.
 
-- **Data Layer:** SQLite is used with the SQLAlchemy Object Relational Mapper (ORM) to securely store user credentials, projects, clusters, deployments, incidents, connected repositories, and orchestration event records. Alembic migrations manage schema evolution across the development and production environments.
+- **Data Layer:** PostgreSQL is used in production (SQLite for local development and tests) with the SQLAlchemy Object Relational Mapper (ORM) to securely store user credentials, projects, clusters, deployments, incidents, connected repositories, and orchestration event records. The schema is initialized automatically by SQLAlchemy.
 
-- **Infrastructure Layer:** Docker and Docker Compose containerize the backend and frontend services. A Jenkins pipeline automates build, test, scanning, and deployment to Kubernetes using Kustomize overlays, while Prometheus rules and Grafana dashboards provide observability of the deployed application.
+- **Infrastructure Layer:** Docker and Docker Compose containerize the backend and frontend services. GitHub Actions workflows automate testing/lint gates and deployment (workflow_dispatch; Jenkins was in the original design) using Kustomize overlays, while Prometheus rules (including an Alertmanager-to-DevFlow webhook detector) and Grafana dashboards provide observability of the deployed application.
 
 **[FIGURE 3.1 — System Architecture Diagram]**
 
@@ -170,7 +170,7 @@ The proposed system provides unified DevOps automation and incident orchestratio
 - **User Login:** Users authenticate using their username and password to obtain a secure JWT access token and are redirected to the platform dashboard.
 - **Platform Overview:** Users view aggregated platform metrics including active clusters, total pods, open incidents, connected repositories, and recent commits.
 - **Project Management:** Users browse connected projects and their associated repository URLs and descriptions.
-- **Deployment and Rollback:** Users trigger simulated CI/CD deployments, track their status across environments, and perform one-click rollbacks to a previous version.
+- **Deployment and Rollback:** Users trigger CI/CD deployments via GitHub Actions workflow dispatch, track their status across environments, and perform one-click rollbacks to a previous version (admin-only).
 - **Cluster Monitoring:** Users monitor real-time CPU, memory, and pod metrics for clusters and inspect live terminal-style logs.
 - **Incident Management:** Users create incident tickets, track severity and status, and resolve incidents.
 - **GitHub Integration:** Users connect their GitHub account using an encrypted personal access token, browse available repositories, connect repositories, and inspect commits, branches, pull requests, and contributors.
@@ -186,7 +186,7 @@ The overall workflow of the proposed DevOps automation platform consists of the 
 1. **User Authentication:** The user logs into the platform using secure credentials. The backend validates the credentials, hashes comparisons are performed against the stored bcrypt hash, and a signed JWT access token is returned to the frontend.
 2. **Repository Connection:** The user connects a GitHub account by providing a personal access token. The token is encrypted using Fernet cryptography with a PBKDF2-derived key and stored securely. Live repository metadata is fetched from the GitHub API.
 3. **Deployment Trigger:** The user triggers a deployment for a connected project. The deployment service creates a running deployment record associated with the authenticated user and environment.
-4. **Pipeline Simulation:** The deployment engine simulates the CI/CD pipeline, automatically transitioning running deployments to success after a short delay and logging the operation.
+4. **Pipeline Execution:** The deployment engine dispatches a GitHub Actions workflow; the run status and logs are recorded on the deployment, successful deployments can be rolled back (admin-only), and administrators can inspect detector configuration.
 5. **Cluster Monitoring:** The frontend polls the backend at regular intervals to retrieve CPU, memory, and pod metrics, and streams terminal-style logs for the selected cluster.
 6. **Incident Management:** Users create and update incident tickets, track severity, and resolve incidents to restore normal operation.
 7. **Event Ingestion:** DevOps events from external sources are ingested through the orchestration API. Each event carries a standard event type, source, metadata, and timestamp.
@@ -205,7 +205,7 @@ The proposed system is designed according to the following principles:
 - **SOLID:** Each module has a single responsibility, and external integrations depend on abstractions rather than concrete implementations.
 - **No Hardcoded Provider Logic:** All external tool integrations are placed behind abstract interfaces such as BaseCollector, NotificationProvider, and AIAnalysisService.
 - **Event-Driven:** The entire orchestration pipeline is driven by OrchestrationEvent objects, enabling asynchronous, decoupled processing.
-- **Testable:** All services operate with in-memory data structures and placeholders, allowing the pipeline to be tested end-to-end without real API calls.
+- **Testable:** External integrations sit behind interfaces, allowing the pipeline to be tested end-to-end with mocked HTTP and no live credentials (177 backend pytest tests and 10 frontend Vitest tests, all passing without network access).
 - **Configurable:** Severity rules are defined as data and can be added or removed at runtime.
 - **Independent:** The orchestration module has zero imports from the deployment, cluster, or project services, keeping the system modular and maintainable.
 - **Security-First:** JWT authentication, bcrypt password hashing, encrypted token storage, and role-based authorization protect all sensitive operations.
@@ -214,7 +214,7 @@ The proposed system is designed according to the following principles:
 
 ## CHAPTER 4 — IMPLEMENTATION
 
-This chapter describes the implementation of the Cloud-Native Microservices-Based DevOps Automation and Issue Orchestration Platform. The proposed system is developed using a modern full-stack architecture comprising React 19 with Vite for the frontend, Flask for the backend, SQLite with SQLAlchemy for data persistence, and an event-driven orchestration engine for issue lifecycle management. The implementation is divided into nine major modules: Authentication and User Management, Project Management, GitHub Integration, Deployment and Rollback Engine, Cluster Monitoring, Incident Management, Issue Orchestration Engine, Frontend Implementation, and Infrastructure and Deployment.
+This chapter describes the implementation of the Cloud-Native Microservices-Based DevOps Automation and Issue Orchestration Platform. The proposed system is developed using a modern full-stack architecture comprising React 19 with Vite for the frontend, Flask for the backend, PostgreSQL (SQLite for local development/tests) with SQLAlchemy for data persistence, and an event-driven orchestration engine for issue lifecycle management. The implementation is divided into nine major modules: Authentication and User Management, Project Management, GitHub Integration, Deployment and Rollback Engine, Cluster Monitoring, Incident Management, Issue Orchestration Engine, Frontend Implementation, and Infrastructure and Deployment.
 
 ### 4.1 Authentication and User Management
 
@@ -222,7 +222,7 @@ Secure authentication forms the foundation of the proposed platform. The backend
 
 #### 4.1.1 User Model and Password Hashing
 
-The User model stores the username, a password hash, the user role, the encrypted GitHub token, and the GitHub username. Passwords are never stored in plain text. Instead, they are securely hashed using the werkzeug password hashing utilities based on the bcrypt algorithm before being stored in the SQLite database. The model exposes a set_password method to hash plain-text passwords and a check_password method to verify login attempts.
+The User model stores the username, a password hash, the user role, the encrypted GitHub token, and the GitHub username. Passwords are never stored in plain text. Instead, they are securely hashed using the werkzeug password hashing utilities based on the bcrypt algorithm before being stored in the database. The model exposes a set_password method to hash plain-text passwords and a check_password method to verify login attempts.
 
 #### 4.1.2 JWT-Based Authentication
 
@@ -252,11 +252,11 @@ The GitRepository model stores connected repositories with their GitHub identifi
 
 ### 4.4 Deployment and Rollback Engine
 
-The Deployment and Rollback Engine simulates CI/CD pipelines within the platform. Each deployment references a project, an environment such as development, staging, or production, and a status of running, success, or failed, together with the user who triggered it.
+The Deployment and Rollback Engine triggers real CI/CD pipelines within the platform via GitHub Actions workflow dispatch. Each deployment references a project, an environment such as development, staging, or production, and a status of running, success, or failed, together with the user who triggered it.
 
-#### 4.4.1 Deployment Simulation
+#### 4.4.1 Deployment Execution
 
-The DeploymentService implements an automatic pipeline simulation. The check_and_update method finds deployments that are still running and older than thirty seconds, transitions them to a success status, and commits the change. This simulates the completion of a CI/CD pipeline without requiring an external build server. The get_all method invokes the status check before returning the deployment list, ensuring that the displayed statuses are always current.
+The DeploymentService creates a deployment record and dispatches the deploy.yml GitHub Actions workflow (workflow_dispatch) using the owner's stored GitHub token. Workflow run identifiers are recorded on the deployment, and status updates flow back into the record so the displayed statuses reflect the actual pipeline runs. Rollback (restricted to administrators) re-deploys a previous successful deployment.
 
 #### 4.4.2 Trigger and Rollback
 
@@ -268,11 +268,11 @@ The Cluster Monitoring module provides real-time telemetry for the clusters mana
 
 #### 4.5.1 Metrics
 
-The ClusterService returns clusters enriched with simulated resource metrics. When a deployment is in progress, CPU utilization is simulated in the 85–98% range and memory utilization in the 80–95% range, together with an elevated pod count. Under normal operation, CPU utilization falls in the 30–65% range and memory utilization in the 40–75% range. The frontend renders these metrics as color-coded progress bars that turn red when utilization exceeds 80%, and polls the metrics endpoint every five seconds.
+The Kubernetes service queries the connected cluster for live node, pod, deployment, and service data. When no cluster is configured it reports a not-configured state with setup guidance instead of fabricated metrics. The frontend renders health as color-coded indicators and refreshes through a shared polling hook that pauses while the browser tab is hidden.
 
 #### 4.5.2 Log Streaming
 
-The log endpoint returns a random sample of simulated log lines for the selected cluster. During a deployment, rolling-update log lines are returned, such as triggered rolling updates and high CPU warnings, while under normal operation generic cluster logs are returned, such as Redis connection retries and health check messages. The LogViewer component renders the logs in a terminal-style window with monospace font and color-coded lines for informational, warning, and error messages, keeping the last thirty lines visible.
+Cluster logs are served from the Kubernetes pod-logs endpoint for connected clusters; the cluster log endpoint directs clients to it. The LogViewer component renders the logs in a terminal-style window with monospace font and color-coded lines for informational, warning, and error messages, keeping the last thirty lines visible.
 
 ### 4.6 Incident Management
 
@@ -284,35 +284,32 @@ The Issue Orchestration Engine is the central innovation of the platform. It tra
 
 #### 4.7.1 Event Types
 
-The engine defines fifteen standard event types covering the complete DevOps lifecycle:
+The engine defines twelve standard event types covering the complete DevOps lifecycle:
 
-RepositoryConnected, DeploymentRequested, BuildStarted, BuildSucceeded, BuildFailed, DeploymentStarted, DeploymentSucceeded, DeploymentFailed, ContainerCrashed, PodRestarted, HighCPUDetected, HighMemoryDetected, HealthCheckFailed, IncidentCreated, IncidentResolved
+REPOSITORY_CONNECTED, DEPLOYMENT_REQUESTED, DEPLOYMENT_STARTED, DEPLOYMENT_SUCCEEDED, DEPLOYMENT_FAILED, CONTAINER_CRASHED, POD_RESTARTED, HIGH_CPU_DETECTED, HIGH_MEMORY_DETECTED, HEALTH_CHECK_FAILED, INCIDENT_CREATED, INCIDENT_RESOLVED
 
 Table: Orchestration Event Types and Source Systems
 
 | Event Type | Source | Trigger |
 |---|---|---|
-| RepositoryConnected | github | Repository connection |
-| DeploymentRequested | github | Deploy trigger |
-| BuildStarted | jenkins | Build start |
-| BuildSucceeded | jenkins | Build pass |
-| BuildFailed | jenkins | Build failure |
-| DeploymentStarted | kubernetes | Deployment start |
-| DeploymentSucceeded | kubernetes | Deployment success |
-| DeploymentFailed | kubernetes | Deployment failure |
-| ContainerCrashed | kubernetes | Container exit |
-| PodRestarted | kubernetes | Pod restart |
-| HighCPUDetected | prometheus | CPU threshold |
-| HighMemoryDetected | prometheus | Memory threshold |
-| HealthCheckFailed | kubernetes | Health check failure |
-| IncidentCreated | orchestration | Auto-created |
-| IncidentResolved | orchestration | Resolution |
+| REPOSITORY_CONNECTED | github | Repository connection |
+| DEPLOYMENT_REQUESTED | github | Deploy trigger |
+| DEPLOYMENT_STARTED | kubernetes | Deployment start |
+| DEPLOYMENT_SUCCEEDED | kubernetes | Deployment success |
+| DEPLOYMENT_FAILED | kubernetes | Deployment failure |
+| CONTAINER_CRASHED | kubernetes | Container exit |
+| POD_RESTARTED | kubernetes | Pod restart |
+| HIGH_CPU_DETECTED | prometheus | CPU threshold |
+| HIGH_MEMORY_DETECTED | prometheus | Memory threshold |
+| HEALTH_CHECK_FAILED | kubernetes | Health check failure |
+| INCIDENT_CREATED | orchestration | Auto-created |
+| INCIDENT_RESOLVED | orchestration | Resolution |
 
-Each event type has a corresponding event class that auto-assigns its source system and packs its fields into a metadata dictionary. Every event follows a consistent interface exposing the event type, source, metadata, and timestamp, and supports serialization to and from dictionaries.
+The 12 event types are represented by 19 concrete event classes (plus the shared OrchestrationEvent base class); additional Kubernetes failure modes such as CrashLoopBackOff, OOMKilled, ImagePullBackOff, FailedScheduling, and NodeNotReady map onto the standard types. Each event class auto-assigns its source system and packs its fields into a metadata dictionary. Every event follows a consistent interface exposing the event type, source, metadata, and timestamp, and supports serialization to and from dictionaries.
 
 #### 4.7.2 Collector Framework
 
-Each external system has a dedicated evidence collector implementing the BaseCollector abstract interface, which declares methods for collecting evidence, logs, metadata, and metrics. Concrete collectors for GitHub, Jenkins, Docker, Kubernetes, Prometheus, and Grafana are registered in the CollectorRegistry, which also provides fan-out helpers that invoke all collectors and aggregate their results. In their current stub state, the collectors return structured metadata and metric shapes, making the pipeline testable end-to-end without real API calls.
+Each external system has a dedicated evidence collector implementing the BaseCollector abstract interface, which declares methods for collecting evidence, logs, metadata, and metrics. Concrete collectors for GitHub, Docker, Kubernetes, Prometheus, and Grafana (five real collectors) are registered in the CollectorRegistry, which also provides fan-out helpers that invoke all collectors and aggregate their results. The collectors call the live APIs of their respective systems; when a system is not connected they report a structured not-configured result instead of fabricated data.
 
 #### 4.7.3 Correlation Engine
 
@@ -343,7 +340,7 @@ The engine defines two abstract interfaces for future capabilities. The Notifica
 
 ### 4.8 Database Implementation
 
-The proposed system uses SQLite as the primary database management system with the SQLAlchemy Object Relational Mapper. The database stores user accounts, projects, clusters, deployments, incidents, connected Git repositories, and orchestration event records.
+The proposed system uses PostgreSQL as the primary database management system in production (SQLite for local development and tests) with the SQLAlchemy Object Relational Mapper. Analytics duration queries are written to be dialect-safe so both databases work. The database stores user accounts, projects, clusters, deployments, incidents, connected Git repositories, and orchestration event records.
 
 #### 4.8.1 Core Tables
 
@@ -362,7 +359,7 @@ Security is embedded throughout the platform using a layered, defense-in-depth a
 - **Endpoint Protection:** All protected API endpoints are decorated with JWT-required guards. The frontend attaches the Bearer token to every request through an Axios interceptor, and any 401 response clears local authentication state and redirects to the login page, preventing access after token expiry.
 - **Encrypted Credential Storage:** GitHub personal access tokens are encrypted at rest using Fernet symmetric encryption. The encryption key is derived from a master key using PBKDF2HMAC with the SHA-256 hash and 600,000 iterations, making brute-force recovery computationally infeasible. Tokens are decrypted only transiently when authenticating live GitHub API calls.
 - **Role-Based Authorization:** Users are assigned roles such as developer and admin. Role claims inside the JWT allow the backend to distinguish administrative functionality from regular developer operations, providing a foundation for fine-grained access control.
-- **Container Security:** Kubernetes deployment manifests disable privilege escalation, drop all Linux capabilities, and run the application as a non-root user. Trivy scans container images for high and critical vulnerabilities during the CI/CD pipeline, and optional Cosign signing verifies image provenance.
+- **Container Security:** Kubernetes deployment manifests disable privilege escalation, drop all Linux capabilities, and run the application as a non-root user. GitHub Actions workflows run lint and test gates on every push and pull request before deployment.
 - **Network Security:** Docker Compose isolates the backend and frontend on a dedicated network, the reverse proxy terminates external traffic, and TLS certificates are provisioned for the ingress through a cluster issuer.
 
 ### 4.10 Frontend Implementation
@@ -436,9 +433,9 @@ The proposed system is fully containerized and automated for cloud-native deploy
 
 Docker Compose orchestrates two services. The backend service builds the Flask application, exposes port 5000, mounts a named volume for persistent database storage, and joins a shared network. The frontend service uses a two-stage build that compiles the Vite application and serves the static build through Nginx with SPA fallback configuration, exposing port 80.
 
-#### 4.12.2 Jenkins CI/CD Pipeline
+#### 4.12.2 GitHub Actions CI/CD Workflows
 
-The Jenkinsfile defines a declarative pipeline with six stages. The Checkout stage retrieves the source code. The Test stage installs Python dependencies and runs the pytest suite. The Build Image stage builds the container image with build-number tags. The Vulnerability Scan stage runs Trivy against the image and fails the build on high or critical findings. The Push Image stage authenticates to Docker Hub using stored credentials and pushes the image. The optional Sign Image stage signs the image with Cosign. The Deploy to Kubernetes stage applies Kustomize overlays, updates the deployment image, sets the application version, and waits for the rollout to complete.
+The repository's GitHub Actions workflows run on every push and pull request touching the relevant paths. The backend workflow installs Python dependencies, runs ruff, and runs the pytest suite (177 tests) against SQLite. The frontend workflow installs Node dependencies and runs ESLint, the Vitest suite (10 tests), and the production build. Separate deployment and Docker build workflows handle image builds and deployment dispatch. (Jenkins was in the original design; the implemented pipeline is GitHub Actions.)
 
 #### 4.12.3 Kubernetes Manifests
 
@@ -474,15 +471,15 @@ The Projects page lists the services managed through the platform with their rep
 
 ### 5.4 Deployments Page
 
-**[FIGURE 5.4 — Deployments Page showing CI/CD pipeline simulation]**
+**[FIGURE 5.4 — Deployments Page showing GitHub Actions CI/CD pipelines]**
 
-The Deployments page demonstrates the CI/CD orchestration capability. Users can trigger a deployment with a single click, and the simulated pipeline transitions the deployment from running to success. Successful deployments expose a rollback action, enabling rapid recovery to a previous version, while status badges color-code the pipeline state.
+The Deployments page demonstrates the CI/CD orchestration capability. Users can trigger a deployment with a single click, which dispatches a GitHub Actions workflow whose run is tracked on the deployment record. Successful deployments expose a rollback action, enabling rapid recovery to a previous version, while status badges color-code the pipeline state.
 
 ### 5.5 Clusters Page
 
 **[FIGURE 5.5 — Clusters Page with real-time resource metrics]**
 
-The Clusters page provides real-time monitoring of cluster nodes. Each cluster card displays node count, pod count, and CPU and memory utilization as color-coded progress bars that escalate to red when utilization exceeds 80%. Selecting a cluster opens a terminal-style live log viewer that streams simulated operational logs.
+The Clusters page provides real-time monitoring of cluster nodes. Each cluster card displays node count, pod count, and CPU and memory utilization as color-coded progress bars that escalate to red when utilization exceeds 80%. Selecting a cluster opens a terminal-style log viewer backed by the Kubernetes pod-logs endpoint when a cluster is connected.
 
 ### 5.6 Incidents Page
 
@@ -526,11 +523,11 @@ The Incident Details page displays the correlated context assembled by the orche
 
 The Timeline Viewer presents the ordered sequence of events associated with an incident, from deployment start through build and deployment activity to the crash loop and incident creation. This temporal view supports rapid root cause understanding.
 
-### 5.13 Jenkins Pipeline
+### 5.13 GitHub Actions CI/CD
 
-**[FIGURE 5.13 — Jenkins Pipeline executing the DevFlow CI/CD stages]**
+**[FIGURE 5.13 — GitHub Actions workflows executing the DevFlow CI stages]**
 
-The Jenkins pipeline automates the complete delivery flow: checkout, test, image build, Trivy vulnerability scanning, Docker Hub push, optional Cosign signing, and Kubernetes deployment through Kustomize overlays. The pipeline demonstrates the continuous delivery automation that complements the in-platform deployment simulation.
+GitHub Actions automates the delivery flow gates: backend pytest + ruff and frontend lint/test/build run on every push and pull request, and deployments are triggered from the platform via workflow_dispatch. This complements the in-platform deployment tracking. (Jenkins was in the original design.)
 
 ### 5.14 Branches Page
 
@@ -561,7 +558,7 @@ Table: DevFlow Performance Metrics
 | Backend cold start time | under 1 second |
 | Orchestration severity computation time | under 5 ms |
 
-The polling-based monitoring architecture provided near-real-time visibility while keeping network traffic modest, and the lightweight SQLite backend delivered sub-second response times for all management operations. The orchestration engine processed each event and computed severity in a few milliseconds, ensuring that incident creation did not degrade the responsiveness of the platform.
+The polling-based monitoring architecture provided near-real-time visibility while keeping network traffic modest, and the lightweight backend delivered sub-second response times for all management operations. The orchestration engine processed each event and computed severity in a few milliseconds, ensuring that incident creation did not degrade the responsiveness of the platform.
 
 Table: Functional Coverage of the DevFlow Platform
 
@@ -570,13 +567,13 @@ Table: Functional Coverage of the DevFlow Platform
 | Authentication | JWT login, role claims, auto-logout, 401 redirect |
 | Project Management | Project catalogue with repository links |
 | GitHub Integration | Token connection, repos, commits, branches, pulls, contributors |
-| Deployment Engine | Trigger, status simulation, rollback |
+| Deployment Engine | Trigger via GitHub Actions, status tracking, rollback |
 | Cluster Monitoring | CPU, memory, pod metrics, live log streaming |
 | Incident Management | Create, update, resolve manual tickets |
 | Orchestration Engine | Event ingestion, correlation, severity, lifecycle |
 | Notifications | Provider-agnostic registry interface |
 | AI Analysis | Injectable analysis service interface |
-| Infrastructure | Docker, Jenkins CI/CD, Kubernetes, Prometheus, Grafana |
+| Infrastructure | Docker, GitHub Actions CI/CD, Kubernetes, Prometheus, Grafana |
 
 ### 5.17 Qualitative Results
 
@@ -587,7 +584,7 @@ The platform demonstrated strong functional coverage across its modules:
 - **Deployment automation:** Trigger and rollback operations were completed in under a second, and status transitions were reflected automatically.
 - **Monitoring:** Real-time metrics and terminal-style logs gave developers immediate visibility into cluster health.
 - **Incident orchestration:** Correlated, severity-classified incidents with timelines and evidence reduced the effort required to understand operational failures.
-- **Deployment pipeline:** The Jenkins pipeline integrated security scanning and container image signing, embedding security into the delivery process.
+- **Deployment pipeline:** GitHub Actions workflows enforce lint and test gates on every push and pull request, and deployments run as audited workflow dispatches.
 
 Users reported high satisfaction with the unified dashboard and the orchestration views, particularly the ability to trace an incident from raw events to resolution without switching between multiple tools.
 
@@ -601,7 +598,7 @@ A comprehensive testing strategy was adopted to evaluate the functionality, secu
 
 Unit testing was performed to verify the correctness of individual software components before integrating them into the complete system.
 
-- **Backend Testing:** Flask APIs, authentication services, deployment logic, cluster services, incident services, and orchestration components were tested using PyTest with the application test client.
+- **Backend Testing:** Flask APIs, authentication services, deployment logic, cluster services, incident services, and orchestration components were tested using PyTest with the application test client — 177 backend tests, all passing without network access. The frontend Vitest + React Testing Library suite covers Login, AuthContext JWT-expiry handling, DataTable, usePolling, and an orchestration page (10 tests). GitHub Actions runs both suites plus ESLint/ruff and the production build on every push and pull request.
 - **Health Endpoint:** The health endpoint was verified to report a service status of up with the correct application name and version.
 - **Template Rendering:** The server-rendered pages were verified to include the expected DevFlow branding and runtime metadata such as pod details and hostname.
 - **Authentication Module:** Login logic, password hashing, JWT token generation, and role claims were tested with valid and invalid credentials.
@@ -613,7 +610,7 @@ Integration testing verified that different modules communicated correctly and f
 
 - **Frontend–Backend Communication:** REST APIs were tested to ensure successful communication between the React frontend and Flask backend using JWT authentication.
 - **Authentication Workflow:** The complete workflow from login through token storage, authenticated API access, and automatic 401 redirection was verified.
-- **Database Integration:** SQLite integration was tested to confirm successful storage and retrieval of user information, projects, deployments, clusters, incidents, connected repositories, and orchestration event records.
+- **Database Integration:** SQLite (tests) and PostgreSQL (production) integration were tested to confirm successful storage and retrieval of user information, projects, deployments, clusters, incidents, connected repositories, and orchestration event records.
 - **Deployment Workflow:** Triggering a deployment, observing the automatic status transition, and performing a rollback were validated end-to-end.
 - **Orchestration Workflow:** Ingesting a build failure event, correlating it with buffered events, classifying its severity, creating an incident with evidence and timeline, and resolving the incident were validated successfully.
 - **GitHub Integration:** Token encryption and decryption, repository connection, and live metadata retrieval were tested with the GitHub service.
@@ -635,7 +632,7 @@ Performance testing was conducted to evaluate system responsiveness, scalability
 
 - **API Performance:** Flask endpoints were tested to ensure low response times for authentication, deployment, monitoring, and orchestration operations.
 - **Orchestration Performance:** Event ingestion, correlation, and severity computation were evaluated for real-time processing. Severity classification completed within a few milliseconds, enabling seamless incident creation.
-- **Database Performance:** SQLite queries for projects, deployments, incidents, and orchestration records were tested to ensure efficient data retrieval.
+- **Database Performance:** Queries for projects, deployments, incidents, and orchestration records were tested on SQLite (tests) and PostgreSQL (production) to ensure efficient data retrieval.
 - **Frontend Performance:** React components and dashboard visualizations were tested to verify smooth rendering and responsive user interaction.
 - **Scalability Testing:** Multiple concurrent API requests were simulated to ensure that the backend remained stable under concurrent user access.
 - **Security Testing:** Invalid JWT tokens, unauthorized API requests, and tampered authentication state were tested to verify the robustness of the authentication framework. Token encryption and decryption round trips were validated to ensure credentials could not be recovered in plain text.
@@ -655,7 +652,7 @@ Table: Representative Test Cases and Expected Outcomes
 | Resolve orchestration incident | Status set to resolved with resolution timestamp |
 | Merge two incidents | Secondary evidence and timeline merged into primary |
 | Invalid severity rule condition | Rule rejected without crashing the engine |
-| Trivy high-severity vulnerability | Jenkins pipeline fails the build |
+| Lint/test gate failure | GitHub Actions workflow fails (ruff/eslint, pytest, or Vitest) |
 
 ---
 
@@ -665,7 +662,7 @@ Table: Representative Test Cases and Expected Outcomes
 
 The Cloud-Native Microservices-Based DevOps Automation and Issue Orchestration Platform (DevFlow) successfully demonstrates the application of platform engineering and event-driven automation to modern software delivery. By unifying project management, GitHub repository intelligence, CI/CD deployment orchestration, cluster monitoring, incident management, and event-driven issue orchestration, the platform reduces the fragmentation and manual overhead of typical DevOps toolchains and provides a single pane of glass for the entire delivery lifecycle.
 
-The implementation combines React 19, Flask, SQLite, and a containerized cloud-native stack to build a secure, scalable, and user-friendly automation platform. The Issue Orchestration Engine correlates events from GitHub, Jenkins, Docker, Kubernetes, and Prometheus into structured incidents, classifies their severity through a configurable rule-based engine, and manages the complete incident lifecycle from creation through resolution. The abstract collector, notification, and AI service interfaces ensure that external integrations remain provider-independent and future-proof. Additional security measures such as JWT authentication, bcrypt password hashing, Fernet token encryption, and role-based authorization further strengthen the platform, while the Jenkins pipeline embeds testing, vulnerability scanning, and image signing into the delivery process.
+The implementation combines React 19, Flask, SQLite, and a containerized cloud-native stack to build a secure, scalable, and user-friendly automation platform. The Issue Orchestration Engine correlates events from GitHub, Docker, Kubernetes, and Prometheus into structured incidents, classifies their severity through a configurable rule-based engine, and manages the complete incident lifecycle from creation through resolution. The abstract collector, notification, and AI service interfaces ensure that external integrations remain provider-independent and future-proof. Additional security measures such as JWT authentication, bcrypt password hashing, Fernet token encryption, and role-based authorization further strengthen the platform, while GitHub Actions workflows embed lint and test gates into the delivery process.
 
 The developed system provides an effective solution against the operational inefficiencies of fragmented toolchains, accelerates incident response, and maintains a seamless developer experience. Overall, the project demonstrates that an internal developer platform combined with event-driven orchestration can significantly improve the efficiency, reliability, and security of cloud-native software delivery.
 
@@ -674,11 +671,11 @@ The developed system provides an effective solution against the operational inef
 The principal contributions of this project can be summarized as follows:
 
 - **Unified Internal Developer Platform:** DevFlow consolidates project management, repository intelligence, deployment orchestration, cluster monitoring, and incident management into a single JWT-secured web application, eliminating the need to switch between fragmented DevOps tools.
-- **Event-Driven Issue Orchestration Engine:** A complete, provider-independent orchestration subsystem that defines fifteen standard DevOps event types, correlates events across multiple sources, classifies incident severity through a configurable rule engine, and manages the full incident lifecycle including merging, resolution, closure, and archiving.
-- **Pluggable Collector Framework:** Six evidence collectors for GitHub, Jenkins, Docker, Kubernetes, Prometheus, and Grafana implemented behind a common abstract interface, allowing the pipeline to be tested end-to-end and extended without modifying the core engine.
+- **Event-Driven Issue Orchestration Engine:** A complete, provider-independent orchestration subsystem that defines twelve standard DevOps event types (19 concrete event classes), correlates events across multiple sources, classifies incident severity through a configurable rule engine, and manages the full incident lifecycle including merging, resolution, closure, and archiving.
+- **Pluggable Collector Framework:** Five real evidence collectors for GitHub, Docker, Kubernetes, Prometheus, and Grafana implemented behind a common abstract interface and registered in a collector registry, allowing the pipeline to be tested end-to-end (with mocked HTTP) and extended without modifying the core engine.
 - **Extensible AI and Notification Interfaces:** Abstract AIAnalysisService and NotificationProvider interfaces that prepare the platform for AI-powered root cause analysis and multi-channel alerting with zero architectural change.
 - **Security-First Engineering:** JWT authentication with role claims, bcrypt password hashing, Fernet-encrypted credential storage with PBKDF2-derived keys, and hardened container and deployment configurations.
-- **Cloud-Native Automation:** A complete infrastructure pipeline comprising Docker Compose containerization, a Jenkins CI/CD pipeline with Trivy vulnerability scanning and Cosign image signing, Kubernetes deployment through Kustomize overlays, and Prometheus and Grafana observability.
+- **Cloud-Native Automation:** A complete infrastructure pipeline comprising Docker Compose containerization, GitHub Actions CI/CD workflows (backend pytest + ruff, frontend lint/test/build; deployment via workflow_dispatch — Jenkins was in the original design), Kubernetes deployment through Kustomize overlays, and Prometheus and Grafana observability.
 
 ### 7.3 Future Scope
 
@@ -686,8 +683,8 @@ Although the proposed system successfully implements DevOps automation and issue
 
 1. **AI-Powered Root Cause Analysis:** The AIAnalysisService interface is designed for injection; future versions can implement it using large language models to classify root causes, summarize logs, and suggest fixes with confidence scoring.
 2. **Multi-Channel Notifications:** The NotificationProvider interface supports future providers such as Email, Slack, Microsoft Teams, Discord, and webhooks for proactive incident alerts.
-3. **Real Collector Implementations:** The GitHub, Jenkins, Docker, Kubernetes, Prometheus, and Grafana collectors can be fully implemented using their native APIs and registered webhook receivers.
-4. **PostgreSQL Migration:** Migrating from SQLite to PostgreSQL will improve concurrency, enable horizontal scaling, and support enterprise-grade deployment.
+3. **Additional Integrations:** The GitHub, Docker, Kubernetes, Prometheus, and Grafana collectors are implemented against their live APIs. New collectors (for example a Jenkins collector) and notification channels can be registered behind the existing interfaces.
+4. **Database Scaling:** PostgreSQL is already the production database (SQLite remains the local-development/test fallback); future work includes read replicas, connection pooling, and Alembic-managed schema migrations.
 5. **GitOps and Progressive Delivery:** Integrating ArgoCD or FluxCD will enable GitOps-driven continuous delivery with canary and blue-green deployment strategies.
 6. **Multi-Tenancy:** Adding organization and workspace abstractions will allow the platform to serve multiple teams with isolated projects and role-based access.
 7. **Advanced Observability:** Deepening the integration with Prometheus and Grafana will provide richer dashboards, SLO tracking, and anomaly detection for the deployed application.

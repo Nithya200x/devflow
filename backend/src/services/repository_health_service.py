@@ -25,13 +25,15 @@ class RepositoryHealthService:
     def _get_cached(self, project_id: int) -> Optional[Dict[str, Any]]:
         entry = self._cache.get(project_id)
         if entry:
-            age = (datetime.datetime.now(datetime.timezone.utc) - entry["calculated_at"]).total_seconds()
-            if age < self._cache_ttl:
-                return entry
+            cached_at = entry.get("_cached_at")
+            if cached_at is not None:
+                age = (datetime.datetime.now(datetime.timezone.utc) - cached_at).total_seconds()
+                if age < self._cache_ttl:
+                    return entry
         return None
 
     def _set_cache(self, project_id: int, result: Dict[str, Any]):
-        self._cache[project_id] = {**result, "calculated_at": datetime.datetime.now(datetime.timezone.utc)}
+        self._cache[project_id] = {**result, "_cached_at": datetime.datetime.now(datetime.timezone.utc)}
 
     def invalidate(self, project_id: Optional[int] = None):
         with self._cache_lock:
@@ -168,7 +170,6 @@ class RepositoryHealthService:
     @staticmethod
     def _score_cicd(overview: Dict[str, Any]) -> int:
         cicd = overview.get("cicd", {})
-        gh = overview.get("github", {})
         score = 0
         workflows = cicd.get("workflows", [])
         runs = cicd.get("recent_runs", [])

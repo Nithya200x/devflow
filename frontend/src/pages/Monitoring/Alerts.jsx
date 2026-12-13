@@ -1,14 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  FiArrowLeft, FiAlertTriangle, FiRefreshCw, FiClock, FiTag, FiServer,
-  FiExternalLink, FiInfo, FiBarChart2, FiSlash, FiXCircle,
-  FiCheckCircle, FiChevronDown, FiChevronRight,
+  FiArrowLeft, FiRefreshCw,
+  FiExternalLink, FiBarChart2, FiSlash, FiXCircle, FiCheckCircle,
 } from 'react-icons/fi';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { EmptyState } from '../../components/Common/EmptyState';
+import { ConfirmDialog } from '../../components/Common/ConfirmDialog';
+import { DataTable } from '../../components/Tables/DataTable';
+import { useToast } from '../../components/Notifications/toastContext';
 import * as alertmanagerService from '../../services/alertmanagerService';
+import { formatDate } from '../../utils/helpers';
 
 const SEVERITY_COLORS = {
   critical: '#ef4444',
@@ -17,96 +20,15 @@ const SEVERITY_COLORS = {
   none: '#6b7280',
 };
 
-function Section({ title, icon: Icon, children }) {
-  return (
-    <div style={{ marginBottom: '1rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.4rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-        {Icon && <Icon size={12} />} {title}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function AlertCard({ alert }) {
-  const name = alert.alertname || alert.labels?.alertname || alert.name || 'Unknown';
-  const severity = alert.severity || alert.labels?.severity || 'info';
-  const status = alert.status || 'unknown';
-  const namespace = alert.namespace || alert.labels?.namespace || '';
-  const pod = alert.pod || alert.labels?.pod || '';
-  const instance = alert.instance || '';
-  const summary = alert.summary || alert.annotations?.summary || alert.message || '';
-  const description = alert.description || alert.annotations?.description || '';
-  const startsAt = alert.starts_at || alert.startsAt || '';
-  const [expanded, setExpanded] = useState(false);
-
-  return (
-    <div className="glass-panel" style={{ padding: expanded ? '1.25rem' : '0.85rem 1.25rem' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', cursor: 'pointer' }} onClick={() => setExpanded(!expanded)}>
-        <FiAlertTriangle size={16} style={{ color: status === 'firing' ? '#ef4444' : '#22c55e', marginTop: '0.15rem', flexShrink: 0 }} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: 600, fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-            <span className={`badge ${status === 'firing' ? 'danger' : 'success'}`} style={{ fontSize: '0.6rem' }}>{status}</span>
-            <span className={`badge ${severity === 'critical' ? 'danger' : severity === 'warning' ? 'warning' : 'neutral'}`} style={{ fontSize: '0.6rem' }}>{severity}</span>
-            <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: '0.7rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              {expanded ? <FiChevronDown size={14} /> : <FiChevronRight size={14} />}
-            </span>
-          </div>
-          {summary && (
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: expanded ? 'normal' : 'nowrap' }}>
-              {summary}
-            </p>
-          )}
-          {!expanded && (
-            <div style={{ display: 'flex', gap: '0.75rem', fontSize: '0.75rem', color: 'var(--text-muted)', flexWrap: 'wrap', marginTop: '0.15rem' }}>
-              {namespace && <span><FiTag size={11} /> {namespace}</span>}
-              {pod && <span><FiServer size={11} /> {pod}</span>}
-              {startsAt && <span><FiClock size={11} /> {formatTime(startsAt)}</span>}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {expanded && (
-        <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.82rem' }}>
-            <div>
-              <Section title="Details" icon={FiInfo}>
-                {description && <p style={{ color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>{description}</p>}
-                {instance && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.25rem' }}><span style={{ color: 'var(--text-muted)' }}>Instance:</span><span>{instance}</span></div>}
-                {alert.job && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.25rem' }}><span style={{ color: 'var(--text-muted)' }}>Job:</span><span>{alert.job}</span></div>}
-                {alert.fingerprint && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.25rem' }}><span style={{ color: 'var(--text-muted)' }}>Fingerprint:</span><span style={{ fontFamily: 'var(--mono-font)', fontSize: '0.75rem' }}>{alert.fingerprint.slice(0, 16)}...</span></div>}
-              </Section>
-            </div>
-            <div>
-              <Section title="Timeline" icon={FiClock}>
-                {startsAt && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.25rem' }}><span style={{ color: 'var(--text-muted)' }}>Started:</span><span>{formatTime(startsAt)}</span></div>}
-                {alert.ends_at && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.25rem' }}><span style={{ color: 'var(--text-muted)' }}>Ended:</span><span>{formatTime(alert.ends_at)}</span></div>}
-                {alert.received_at && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.25rem' }}><span style={{ color: 'var(--text-muted)' }}>Received:</span><span>{formatTime(alert.received_at)}</span></div>}
-              </Section>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.04)' }}>
-            {alert.runbook_url && (
-              <a href={alert.runbook_url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm">
-                <FiExternalLink size={12} /> Runbook
-              </a>
-            )}
-            {alert.generator_url && (
-              <a href={alert.generator_url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm">
-                <FiBarChart2 size={12} /> Prometheus
-              </a>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
+function formatTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return ts;
+  return formatDate(ts);
 }
 
 function SilenceForm({ onCreated }) {
+  const toast = useToast();
   const [alertname, setAlertname] = useState('');
   const [severity, setSeverity] = useState('');
   const [duration, setDuration] = useState('1h');
@@ -128,13 +50,16 @@ function SilenceForm({ onCreated }) {
         return;
       }
       await alertmanagerService.createSilence({ matchers, duration, comment });
+      toast.success('Silence created');
       setAlertname('');
       setSeverity('');
       setDuration('1h');
       setComment('');
       if (onCreated) onCreated();
     } catch (err) {
-      setError(err.message || 'Failed to create silence');
+      const msg = err?.response?.data?.msg || err.message || 'Failed to create silence';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -183,15 +108,9 @@ function SilenceForm({ onCreated }) {
   );
 }
 
-function formatTime(ts) {
-  if (!ts) return '';
-  const d = new Date(ts);
-  if (isNaN(d.getTime())) return ts;
-  return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-}
-
 export default function ActiveAlerts() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [alerts, setAlerts] = useState([]);
   const [silences, setSilences] = useState([]);
   const [history, setHistory] = useState([]);
@@ -201,6 +120,8 @@ export default function ActiveAlerts() {
   const [filter, setFilter] = useState('all');
   const [tab, setTab] = useState('active');
   const [showSilenceForm, setShowSilenceForm] = useState(false);
+  const [confirmExpireId, setConfirmExpireId] = useState(null);
+  const [expiring, setExpiring] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -223,7 +144,103 @@ export default function ActiveAlerts() {
     }
   }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
+
+  const handleExpireSilence = async () => {
+    if (!confirmExpireId) return;
+    setExpiring(true);
+    try {
+      await alertmanagerService.expireSilence(confirmExpireId);
+      toast.success('Silence expired');
+      setConfirmExpireId(null);
+      await fetchData();
+    } catch (err) {
+      toast.error(err?.response?.data?.msg || 'Failed to expire silence');
+    } finally {
+      setExpiring(false);
+    }
+  };
+
+  const alertColumns = useMemo(() => [
+    {
+      key: 'alertname',
+      label: 'Alert',
+      sortValue: (a) => a.alertname || a.labels?.alertname || a.name || '',
+      searchValue: (a) => `${a.alertname || a.labels?.alertname || a.name || ''} ${a.summary || a.annotations?.summary || ''}`,
+      render: (a) => {
+        const name = a.alertname || a.labels?.alertname || a.name || 'Unknown';
+        const summary = a.summary || a.annotations?.summary || a.message || '';
+        return (
+          <div>
+            <div style={{ fontWeight: 600 }}>{name}</div>
+            {summary && <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>{summary}</div>}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (a) => (
+        <span className={`badge ${a.status === 'firing' || a.status === 'active' ? 'danger' : 'success'}`}>
+          {a.status || 'unknown'}
+        </span>
+      ),
+    },
+    {
+      key: 'severity',
+      label: 'Severity',
+      sortValue: (a) => a.severity || a.labels?.severity || 'info',
+      render: (a) => {
+        const sev = a.severity || a.labels?.severity || 'info';
+        return (
+          <span className={`badge ${sev === 'critical' ? 'danger' : sev === 'warning' ? 'warning' : 'neutral'}`}>
+            {sev}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'namespace',
+      label: 'Target',
+      sortValue: (a) => a.namespace || a.labels?.namespace || a.pod || '',
+      searchValue: (a) => `${a.namespace || a.labels?.namespace || ''} ${a.pod || a.labels?.pod || ''} ${a.instance || ''}`,
+      render: (a) => {
+        const ns = a.namespace || a.labels?.namespace || '';
+        const pod = a.pod || a.labels?.pod || a.instance || '';
+        return (
+          <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+            {[ns, pod].filter(Boolean).join(' / ') || '—'}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'starts_at',
+      label: 'Started',
+      sortValue: (a) => a.starts_at || a.startsAt || a.received_at || '',
+      style: { color: 'var(--text-secondary)', whiteSpace: 'nowrap', fontSize: '0.8rem' },
+      render: (a) => formatTime(a.starts_at || a.startsAt || a.received_at),
+    },
+    {
+      key: 'actions',
+      label: 'Links',
+      render: (a) => (
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+          {a.runbook_url && (
+            <a href={a.runbook_url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm">
+              <FiExternalLink size={12} /> Runbook
+            </a>
+          )}
+          {a.generator_url && (
+            <a href={a.generator_url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm">
+              <FiBarChart2 size={12} /> Prom
+            </a>
+          )}
+        </div>
+      ),
+    },
+  ], []);
 
   const filteredAlerts = filter === 'all' ? alerts : alerts.filter(a => a.status === filter);
   const firingCount = alerts.filter(a => a.status === 'firing' || a.status === 'active').length;
@@ -318,11 +335,11 @@ export default function ActiveAlerts() {
           </div>
 
           {filteredAlerts.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              {filteredAlerts.map((alert, i) => (
-                <AlertCard key={alert.fingerprint || i} alert={alert} />
-              ))}
-            </div>
+            <DataTable
+              columns={alertColumns}
+              data={filteredAlerts}
+              searchPlaceholder="Search active alerts..."
+            />
           ) : (
             <EmptyState message={filter !== 'all' ? `No ${filter} alerts` : 'No alerts from Alertmanager. Is it connected?'} />
           )}
@@ -332,11 +349,11 @@ export default function ActiveAlerts() {
       {tab === 'history' && (
         <>
           {history.length > 0 ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              {history.slice(0, 50).map((alert, i) => (
-                <AlertCard key={alert.fingerprint || i} alert={alert} />
-              ))}
-            </div>
+            <DataTable
+              columns={alertColumns}
+              data={history}
+              searchPlaceholder="Search alert history..."
+            />
           ) : (
             <EmptyState message="No alert history yet. Alerts received via webhook will appear here." />
           )}
@@ -368,7 +385,7 @@ export default function ActiveAlerts() {
                       {endsAt && <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>Expires: {formatTime(endsAt)}</div>}
                     </div>
                     {!isExpired && (
-                      <button className="btn btn-ghost btn-sm" style={{ color: '#ef4444' }} onClick={async () => { await alertmanagerService.expireSilence(sid); fetchData(); }}>
+                      <button className="btn btn-ghost btn-sm" style={{ color: '#ef4444' }} onClick={() => setConfirmExpireId(sid)}>
                         <FiXCircle size={12} /> Expire
                       </button>
                     )}
@@ -381,6 +398,17 @@ export default function ActiveAlerts() {
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmExpireId)}
+        title="Expire Silence"
+        message={`Expire silence ${confirmExpireId}? Matching alerts may resume firing notifications.`}
+        confirmLabel="Expire"
+        variant="danger"
+        loading={expiring}
+        onConfirm={handleExpireSilence}
+        onCancel={() => setConfirmExpireId(null)}
+      />
     </div>
   );
 }

@@ -2,7 +2,6 @@ import json
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
-from models import Incident
 from services.incident_service import IncidentService
 from utils.time import to_iso
 

@@ -2,10 +2,8 @@ import datetime
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import User, ConnectedProject, GitRepository, Incident
+from models import User, ConnectedProject, Incident
 from extensions import db
-from services.connected_project_service import ConnectedProjectService
-import json
 import logging
 
 from utils.time import to_iso
@@ -579,7 +577,7 @@ def project_health(project_id):
             ps = prometheus_service
             if hasattr(ps, 'connect'):
                 ps.connect()
-            h = ps.query("up")
+            ps.query("up")
             checks["prometheus"] = {"status": "healthy", "message": "Prometheus reachable"}
         except Exception:
             checks["prometheus"] = {"status": "unhealthy", "message": "Prometheus unreachable"}

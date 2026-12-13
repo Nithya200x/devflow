@@ -1,0 +1,158 @@
+import json
+from unittest.mock import MagicMock, patch
+
+from app import create_app
+from extensions import db
+from orchestration.ai.factory import create_ai_provider
+from orchestration.ai.providers.groq import GroqProvider
+from orchestration.ai.providers.ollama import OllamaProvider
+from orchestration.ai.providers.openai import OpenAIProvider
+from orchestration.ai.service import (
+    AIService,
+    _build_incident_signature,
+    _find_recent_similar_analysis,
+    _store_in_cache,
+)
+from orchestration.correlation.correlation_service import CorrelationService
+from orchestration.events.event_types import (
+    ContainerCrashed,
+    DeploymentFailed,
+    EventType,
+    HighCPUDetected,
+)
+from orchestration.models.event_store import AIAnalysisStore
+from orchestration.models.incident import OrchestrationIncident
+from orchestration.severity.severity_engine import SeverityEngine
+
+
+def test_correlation_service_correlates_across_sources():
+    corr = CorrelationService()
+    corr.ingest(DeploymentFailed(deployment_id="dep-12", reason="boom", metadata={"repository": "acme/svc", "branch": "main"}))
+    corr.ingest(HighCPUDetected(pod_name="api-pod-1", namespace="production", cpu_percent=95.0))
+    corr.ingest(ContainerCrashed(container_id="cid-99", pod_name="api-pod-1", namespace="production", exit_code=137))
+
+    ctx = corr.correlate()
+    assert ctx.repository == "acme/svc"
+    assert ctx.branch == "main"
+    assert ctx.deployment == "dep-12"
+    assert ctx.pod_name == "api-pod-1"
+    assert ctx.namespace == "production"
+    assert ctx.cpu_usage == 95.0
+    assert len(ctx.raw_events) == 3
+
+    corr.clear_buffer()
+    assert corr.get_buffer_size() == 0
+
+
+def test_severity_engine_rules_and_safe_eval():
+    engine = SeverityEngine()
+    engine.load_default_rules()
+
+    assert engine._safe_eval("exit_code == 137", {"exit_code": 137}) is True
+    assert engine._safe_eval("__import__('os').system('echo x')", {}) is False
+
+    low = engine.calculate_severity(signals={"cpu_percent": 10})
+    medium = engine.calculate_severity(event_types=[EventType.DEPLOYMENT_FAILED], signals={})
+    high = engine.calculate_severity(signals={"cpu_percent": 95, "exit_code": 1})
+    critical = engine.calculate_severity(signals={"exit_code": 137, "cpu_percent": 95})
+
+    assert low == "low"
+    assert medium == "medium"
+    assert high == "high"
+    assert critical == "critical"
+
+
+def test_ai_queue_cache_dedup_and_signature():
+    app = create_app(testing=True)
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
+    with app.app_context():
+        db.create_all()
+        inc1 = OrchestrationIncident(
+            incident_id="INC-DEDUP-1",
+            summary="Build failed",
+            severity="high",
+            repository="acme/web",
+            branch="main",
+            build_number="42",
+            category="kubernetes",
+        )
+        inc2 = OrchestrationIncident(
+            incident_id="INC-DEDUP-2",
+            summary="Build failed again",
+            severity="high",
+            repository="acme/web",
+            branch="main",
+            build_number="42",
+            category="kubernetes",
+        )
+        assert _build_incident_signature(inc1) == _build_incident_signature(inc2)
+
+        record = AIAnalysisStore(
+            incident_id=inc1.incident_id,
+            summary="Cached summary",
+            root_cause="Dependency mismatch",
+            confidence=0.85,
+            severity="high",
+            provider="heuristic",
+        )
+        db.session.add(record)
+        db.session.commit()
+
+        _store_in_cache(inc1, record.id)
+        cached = _find_recent_similar_analysis(inc2)
+        assert cached is not None
+        assert cached.root_cause == "Dependency mismatch"
+        db.session.remove()
+        db.drop_all()
+
+
+def test_ai_providers_mocked_and_factory():
+    app = create_app(testing=True)
+    with app.app_context():
+        app.config["AI_PROVIDER"] = "groq"
+        app.config["GROQ_API_KEY"] = "test-key"
+        assert isinstance(create_ai_provider(), GroqProvider)
+
+        app.config["AI_PROVIDER"] = "openai"
+        app.config["OPENAI_API_KEY"] = "test-key"
+        assert isinstance(create_ai_provider(), OpenAIProvider)
+
+        app.config["AI_PROVIDER"] = "ollama"
+        app.config["OLLAMA_URL"] = "http://localhost:11434"
+        assert isinstance(create_ai_provider(), OllamaProvider)
+
+    fake_json = {"summary": "OOM", "root_cause": "Memory leak", "confidence": 0.9}
+    mock_resp = MagicMock(status_code=200)
+    mock_resp.json.return_value = {"choices": [{"message": {"content": json.dumps(fake_json)}}]}
+    mock_resp.raise_for_status = MagicMock()
+
+    with patch("orchestration.ai.providers.groq.requests.post", return_value=mock_resp):
+        res = GroqProvider(api_key="k").analyze("analyze this")
+        assert res["root_cause"] == "Memory leak"
+
+    with patch("orchestration.ai.providers.openai.requests.post", return_value=mock_resp):
+        res = OpenAIProvider(api_key="k").analyze("analyze this")
+        assert res["root_cause"] == "Memory leak"
+
+    ollama_resp = MagicMock(status_code=200)
+    ollama_resp.json.return_value = {"response": json.dumps(fake_json)}
+    ollama_resp.raise_for_status = MagicMock()
+    with patch("orchestration.ai.providers.ollama.requests.post", return_value=ollama_resp):
+        res = OllamaProvider(base_url="http://localhost:11434").analyze("analyze this")
+        assert res["root_cause"] == "Memory leak"
+
+
+def test_ai_service_falls_back_to_heuristic_when_no_provider():
+    app = create_app(testing=True)
+    with app.app_context():
+        app.config["AI_PROVIDER"] = ""
+        svc = AIService()
+        inc = OrchestrationIncident(
+            incident_id="INC-FALLBACK-1",
+            summary="Container OOMKilled exit_code 137",
+            severity="critical",
+            category="docker",
+        )
+        res = svc.analyze_incident(inc, [])
+        assert res["root_cause"]
+        assert "suggested_fixes" in res

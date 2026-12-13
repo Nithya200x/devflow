@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { FiActivity, FiCheckCircle, FiXCircle, FiRefreshCw, FiServer, FiDatabase, FiGitBranch, FiBox, FiLayers, FiBarChart2, FiPieChart, FiAlertTriangle, FiCpu } from 'react-icons/fi';
+import { FiActivity, FiRefreshCw, FiServer, FiDatabase, FiGitBranch, FiBox, FiLayers, FiBarChart2, FiPieChart, FiAlertTriangle, FiCpu } from 'react-icons/fi';
 import * as diagnosticsService from '../../services/diagnosticsService';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
@@ -74,7 +74,7 @@ export default function Diagnostics() {
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <div style={{ width: 36, height: 36, borderRadius: 10, background: `${check.status === 'healthy' ? '#22c55e' : '#ef4444'}20`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {check.status === 'healthy' ? <FiCheckCircle size={18} style={{ color: '#22c55e' }} /> : <FiXCircle size={18} style={{ color: '#ef4444' }} />}
+                      <Icon size={18} style={{ color: check.status === 'healthy' ? '#22c55e' : '#ef4444' }} />
                     </div>
                     <div style={{ flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

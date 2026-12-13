@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiSearch, FiGithub, FiStar, FiGitBranch, FiCode, FiCpu, FiExternalLink, FiPlus, FiCheckCircle, FiX } from 'react-icons/fi';
 import * as githubService from '../../services/githubService';
+import { ConfirmDialog } from '../../components/Common/ConfirmDialog';
+import { useToast } from '../../components/Notifications/toastContext';
 import { Breadcrumbs } from '../../components/Repository/Breadcrumbs';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
@@ -45,12 +47,15 @@ function SetupOverlay({ name, status, errorMsg }) {
 
 export default function Repositories() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [connected, setConnected] = useState([]);
   const [available, setAvailable] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
   const [connecting, setConnecting] = useState(null);
+  const [confirmDisconnectRepo, setConfirmDisconnectRepo] = useState(null);
+  const [disconnecting, setDisconnecting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const loadData = useCallback(async (cancelled) => {
@@ -83,6 +88,7 @@ export default function Repositories() {
     setConnecting({ name: repoName, status: 'connecting' });
     try {
       const result = await githubService.connectRepo(owner, name);
+      toast.success(`Connected ${repoName}`);
       if (result?.project_id) {
         setConnecting({ name: repoName, status: 'success' });
         setTimeout(() => {
@@ -94,16 +100,25 @@ export default function Repositories() {
         setRefreshKey(k => k + 1);
       }
     } catch (err) {
-      setConnecting({ name: repoName, status: 'failed', errorMsg: err.message || 'Failed to connect repository' });
+      const msg = err?.response?.data?.msg || err.message || 'Failed to connect repository';
+      toast.error(msg);
+      setConnecting({ name: repoName, status: 'failed', errorMsg: msg });
     }
   };
 
-  const handleDisconnect = async (repoId) => {
+  const handleDisconnect = async () => {
+    if (!confirmDisconnectRepo) return;
+    setDisconnecting(true);
     try {
-      await githubService.disconnectRepo(repoId);
+      await githubService.disconnectRepo(confirmDisconnectRepo.id);
+      toast.success(`Disconnected ${confirmDisconnectRepo.name}`);
+      setConfirmDisconnectRepo(null);
       setRefreshKey(k => k + 1);
     } catch (err) {
+      toast.error(err?.response?.data?.msg || 'Failed to disconnect repository');
       setError(err);
+    } finally {
+      setDisconnecting(false);
     }
   };
 
@@ -164,9 +179,14 @@ export default function Repositories() {
                     {r.language && <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}><FiCode size={14} /> {r.language}</span>}
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}><FiStar size={14} /> {r.stars || 0}</span>
                   </div>
-                  <button className="btn btn-danger btn-sm" onClick={e => { e.stopPropagation(); handleDisconnect(r.id); }}>
-                    Disconnect
-                  </button>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <button className="btn btn-ghost btn-sm" onClick={e => { e.stopPropagation(); navigate(`/github/repos/${r.id}`); }}>
+                      Details
+                    </button>
+                    <button className="btn btn-danger btn-sm" onClick={e => { e.stopPropagation(); setConfirmDisconnectRepo(r); }}>
+                      Disconnect
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -248,6 +268,15 @@ export default function Repositories() {
                       onClick={() => window.open(r.html_url, '_blank', 'noopener,noreferrer')}>
                       <FiExternalLink size={12} />
                     </button>
+                    {isConnected && (() => {
+                      const match = connected.find(c => c.repo_id === r.id);
+                      return (
+                        <button className="btn btn-ghost btn-sm"
+                          onClick={() => match && navigate(`/github/repos/${match.id}`)}>
+                          Details
+                        </button>
+                      );
+                    })()}
                     {isConnected ? (
                       <button className="btn btn-primary btn-sm" onClick={() => {
                     const match = connected.find(c => c.repo_id === r.id);
@@ -273,6 +302,17 @@ export default function Repositories() {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDisconnectRepo)}
+        title="Disconnect Repository"
+        message={`Disconnect "${confirmDisconnectRepo?.name}" from DevFlow?`}
+        confirmLabel="Disconnect"
+        variant="danger"
+        loading={disconnecting}
+        onConfirm={handleDisconnect}
+        onCancel={() => setConfirmDisconnectRepo(null)}
+      />
     </div>
   );
 }

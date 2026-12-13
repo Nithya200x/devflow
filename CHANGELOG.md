@@ -63,3 +63,6 @@ All notable changes to DevFlow are documented here. Format: newest last.
   (`/health` 200); lint fails with 86 pre-existing errors (deferred to Phase 6);
   Docker unavailable on this machine.
 - Added `PLAN.md` (state, phase plan, risks) and this `CHANGELOG.md`.
+
+## Repro setup
+- requirements-dev, pytest.ini, setup/test scripts, vite port 8081.

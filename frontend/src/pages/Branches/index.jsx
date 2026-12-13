@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { FiGitBranch, FiShield, FiCopy } from 'react-icons/fi';
 import * as githubService from '../../services/githubService';
 import { Breadcrumbs } from '../../components/Repository/Breadcrumbs';
@@ -10,7 +10,6 @@ import { EmptyState } from '../../components/Common/EmptyState';
 
 export default function Branches() {
   const { repoId } = useParams();
-  const navigate = useNavigate();
   const [branches, setBranches] = useState([]);
   const [repo, setRepo] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -32,7 +31,7 @@ export default function Branches() {
     }
   }, [repoId]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;

@@ -7,7 +7,6 @@ from typing import Any, Dict, List, Optional
 from utils.time import to_iso
 from utils.environment import make_service_status, get_environment_display, is_cloud
 
-import kubernetes
 from kubernetes import client, config, watch
 from kubernetes.client.rest import ApiException
 
@@ -451,7 +450,7 @@ class KubernetesService:
         if not self._apps:
             return {"error": "Kubernetes not connected"}
         try:
-            resp = self._apps.patch_namespaced_deployment(
+            self._apps.patch_namespaced_deployment(
                 name=name, namespace=namespace, body=body
             )
             return {"success": True, "name": name, "namespace": namespace}

@@ -5,11 +5,6 @@ export const getDeployments = async (params = {}) => {
   return res.data;
 };
 
-export const getDeployment = async (id) => {
-  const res = await api.get(`/deployments/${id}`);
-  return res.data;
-};
-
 export const createDeployment = async ({ project_id, branch, commit_sha, environment }) => {
   const res = await api.post('/deployments', { project_id, branch, commit_sha, environment });
   return res.data;
@@ -17,11 +12,6 @@ export const createDeployment = async ({ project_id, branch, commit_sha, environ
 
 export const rollbackDeployment = async (deploymentId) => {
   const res = await api.post(`/deployments/${deploymentId}/rollback`);
-  return res.data;
-};
-
-export const getRolloutStatus = async (deploymentId) => {
-  const res = await api.get(`/deployments/${deploymentId}/rollout-status`);
   return res.data;
 };
 

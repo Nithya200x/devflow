@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { FiStar, FiGitBranch, FiTrash2, FiExternalLink, FiLink, FiPlus, FiCpu } from 'react-icons/fi';
+import { FiStar, FiGitBranch, FiTrash2, FiExternalLink, FiPlus, FiCpu } from 'react-icons/fi';
 
 export function RepositoryCard({ repository, connected, onConnect, onDisconnect, disableNavigation }) {
   const navigate = useNavigate();

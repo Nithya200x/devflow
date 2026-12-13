@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import List, Optional
+from typing import List
 
 from extensions import db
 from orchestration.events.event_types import (

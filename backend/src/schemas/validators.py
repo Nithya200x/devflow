@@ -70,6 +70,26 @@ class SilenceCreateSchema(Schema):
     created_by = fields.String(load_default="devflow", validate=validate.Length(max=150))
 
 
+class NotificationProviderUpdateSchema(Schema):
+    class Meta:
+        unknown = INCLUDE
+
+    enabled = fields.Boolean(required=False)
+    min_severity = fields.String(
+        required=False,
+        validate=validate.OneOf(["low", "medium", "high", "critical"]),
+    )
+    config = fields.Dict(required=False)
+
+
+class NotificationTestSchema(Schema):
+    class Meta:
+        unknown = INCLUDE
+
+    provider_name = fields.String(allow_none=True, load_default=None, validate=validate.Length(max=50))
+    recipient = fields.String(load_default="", validate=validate.Length(max=512))
+
+
 def load_or_errors(schema, data):
     """Validate `data` against `schema`.
 

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiClock, FiInfo, FiCheckCircle, FiAlertCircle, FiAlertTriangle } from 'react-icons/fi';
 import * as orchestrationService from '../../services/orchestrationService';
+import { formatDate } from '../../utils/helpers';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { EmptyState } from '../../components/Common/EmptyState';
@@ -43,7 +44,9 @@ export default function TimelineViewer() {
     }
   }, [incidentId]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    (async () => { await fetchData(); })();
+  }, [fetchData]);
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;
@@ -116,7 +119,7 @@ export default function TimelineViewer() {
                         </div>
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                        {entry.timestamp ? new Date(entry.timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}
+                        {entry.timestamp ? formatDate(entry.timestamp) : '—'}
                       </div>
                     </div>
 

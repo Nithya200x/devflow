@@ -1,5 +1,4 @@
 from app import create_app
-from unittest.mock import MagicMock, patch
 from sqlalchemy import exc as sa_exc
 
 _APP = None

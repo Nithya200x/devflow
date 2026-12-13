@@ -1,12 +1,13 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   FiStar, FiGitBranch, FiExternalLink, FiCode, FiEye, FiAlertCircle,
-  FiCopy, FiRefreshCw, FiLink, FiTrash2, FiSend, FiBookOpen,
-  FiUser, FiCalendar, FiGitCommit, FiGitPullRequest, FiClock,
-  FiTag, FiDatabase, FiShield, FiInfo, FiCheck, FiX, FiLoader
+  FiCopy, FiRefreshCw, FiLink,
+  FiUser, FiGitCommit, FiGitPullRequest, FiClock,
+  FiTag, FiDatabase, FiShield, FiCpu
 } from 'react-icons/fi';
 import * as githubService from '../../services/githubService';
+import { formatDateShort } from '../../utils/helpers';
 import { Breadcrumbs } from '../../components/Repository/Breadcrumbs';
 import { RepositoryTabs } from '../../components/Repository/RepositoryTabs';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
@@ -21,6 +22,7 @@ export default function RepositoryDetail() {
   const [branches, setBranches] = useState([]);
   const [pulls, setPulls] = useState([]);
   const [contributors, setContributors] = useState([]);
+  const [projectId, setProjectId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -39,6 +41,12 @@ export default function RepositoryDetail() {
       setBranches(Array.isArray(branchesData) ? branchesData : []);
       setPulls(Array.isArray(pullsData) ? pullsData.slice(0, 5) : []);
       setContributors(Array.isArray(contributorsData) ? contributorsData : []);
+      githubService.getConnectedRepos()
+        .then((list) => {
+          const match = (list || []).find((r) => String(r.id) === String(repoId));
+          setProjectId(match?.project_id || null);
+        })
+        .catch(() => setProjectId(null));
       setError(null);
     } catch (err) {
       setError(err);
@@ -47,7 +55,7 @@ export default function RepositoryDetail() {
     }
   }, [repoId]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
   const handleCopyCloneUrl = () => {
     if (repo?.clone_url) {
@@ -75,7 +83,6 @@ export default function RepositoryDetail() {
 
   const topics = repo.topics_list || [];
   const languages = repo.languages || {};
-  const latestCommit = commits.length > 0 ? commits[0] : null;
   const repoSize = repo.size ? (repo.size / 1024).toFixed(2) : null;
 
   const statItems = [
@@ -150,8 +157,8 @@ export default function RepositoryDetail() {
         </div>
 
         <div className="repo-dates">
-          <span>Created: {repo.github_created_at ? new Date(repo.github_created_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'N/A'}</span>
-          <span>Updated: {repo.github_updated_at ? new Date(repo.github_updated_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'N/A'}</span>
+          <span>Created: {repo.github_created_at ? formatDateShort(repo.github_created_at) : 'N/A'}</span>
+          <span>Updated: {repo.github_updated_at ? formatDateShort(repo.github_updated_at) : 'N/A'}</span>
         </div>
       </div>
 
@@ -166,6 +173,11 @@ export default function RepositoryDetail() {
         <button className="btn" onClick={fetchData}>
           <FiRefreshCw size={16} /> Refresh
         </button>
+        {projectId && (
+          <button className="btn btn-primary" onClick={() => navigate(`/repositories/${projectId}`)}>
+            <FiCpu size={16} /> Open Command Center
+          </button>
+        )}
         <button className="btn btn-success" onClick={() => navigate(`/github/repos/${repoId}/commits`)}>
           <FiGitCommit size={16} /> View Commits
         </button>
@@ -269,7 +281,7 @@ export default function RepositoryDetail() {
                       <p className="activity-meta">
                         <FiUser size={12} /> {c.author_name}
                         <FiClock size={12} style={{ marginLeft: '0.5rem' }} />
-                        {c.date ? new Date(c.date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''}
+                        {c.date ? formatDateShort(c.date) : ''}
                       </p>
                     </div>
                   </div>

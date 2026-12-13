@@ -1,6 +1,7 @@
 from models import Incident
 from extensions import db
 import logging
+import uuid
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +13,12 @@ class IncidentService:
 
     @staticmethod
     def create(title, severity, project_id=None):
-        i = Incident(title=title, severity=severity, project_id=project_id)
+        i = Incident(
+            incident_id=f"INC-{uuid.uuid4().hex[:8].upper()}",
+            title=title,
+            severity=severity,
+            project_id=project_id,
+        )
         db.session.add(i)
         db.session.commit()
         logger.info(f"Incident created: title={title}, severity={severity}, project_id={project_id}")

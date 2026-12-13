@@ -157,6 +157,11 @@ Get K8s rollout status.
 
 ## Incidents
 
+> **DEPRECATED:** The legacy `/incidents` API is kept working for backwards
+> compatibility but is no longer used by the frontend. Use the Orchestration
+> endpoints below (`/orchestration/incidents*`) — the `/incidents` UI route
+> redirects there. These endpoints will be removed in a future major version.
+
 ### GET /incidents
 List all incidents with AI analysis.
 

@@ -243,14 +243,16 @@ class AlertmanagerService:
                 r = r.strip()
                 if r:
                     receivers.append(r)
+        smtp_host = os.getenv("SMTP_SERVER") or os.getenv("SMTP_HOST", "")
+        smtp_from = os.getenv("SMTP_FROM") or os.getenv("SMTP_USERNAME", "")
         return {
             "webhook_url": os.getenv("SLACK_WEBHOOK_URL", "") or "",
             "slack_enabled": bool(os.getenv("SLACK_WEBHOOK_URL")),
-            "smtp_enabled": bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM")),
-            "smtp_host": os.getenv("SMTP_HOST", ""),
-            "smtp_from": os.getenv("SMTP_FROM", ""),
+            "smtp_enabled": bool(smtp_host and smtp_from),
+            "smtp_host": smtp_host,
+            "smtp_from": smtp_from,
             "receivers": receivers,
-            "configured": bool(os.getenv("SLACK_WEBHOOK_URL") or (os.getenv("SMTP_HOST") and os.getenv("SMTP_FROM"))),
+            "configured": bool(os.getenv("SLACK_WEBHOOK_URL") or (smtp_host and smtp_from)),
         }
 
     @staticmethod

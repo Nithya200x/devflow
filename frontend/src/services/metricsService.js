@@ -1,4 +1,4 @@
 import api from './api';
 
-export const getMetricsSummary = () =>
-  api.get('/metrics/summary').then(r => r.data);
+export const getMetricsSummary = (options = {}) =>
+  api.get('/metrics/summary', options).then(r => r.data);

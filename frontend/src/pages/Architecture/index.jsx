@@ -87,7 +87,7 @@ const layers = [
   },
 ];
 
-function LayerCard({ layer, index }) {
+function LayerCard({ layer }) {
   return (
     <div className="glass-panel" style={{ borderLeft: `3px solid ${layer.color}`, marginBottom: '0.75rem' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem' }}>

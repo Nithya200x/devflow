@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, List, Optional
+from typing import List
 
 from orchestration.events.event_types import OrchestrationEvent
 from orchestration.models.incident import UnifiedIncidentContext
@@ -39,7 +39,10 @@ class CorrelationService:
                 context.commit_sha = meta.get("commit_sha", context.commit_sha)
 
             elif source == "kubernetes":
-                context.deployment = meta.get("deployment", context.deployment)
+                context.deployment = meta.get("deployment") or meta.get("deployment_id", context.deployment)
+                context.repository = meta.get("repository", context.repository)
+                context.branch = meta.get("branch", context.branch)
+                context.commit_sha = meta.get("commit_sha", context.commit_sha)
                 context.pod_name = meta.get("pod_name", context.pod_name)
                 context.namespace = meta.get("namespace", context.namespace)
                 context.container_id = meta.get("container_id", context.container_id)

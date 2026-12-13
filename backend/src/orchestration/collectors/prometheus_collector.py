@@ -14,10 +14,6 @@ class PrometheusEvidenceCollector(BaseEvidenceCollector):
         self._prom = prometheus_service
 
     def collect_evidence(self, context: Dict[str, Any]) -> Dict[str, Any]:
-        pod_name = context.get("pod_name", "")
-        namespace = context.get("namespace", "")
-        container_id = context.get("container_id", "")
-
         metrics = self.collect_metrics(context)
         alerts = self._prom.list_active_alerts()
 

@@ -1,11 +1,10 @@
 import pytest
 import json
-from unittest.mock import MagicMock, patch, PropertyMock, DEFAULT
+from unittest.mock import MagicMock, patch
 from services.deployment_service import DeploymentService, DeploymentServiceError
 
 
 def make_mock_deployment(**kwargs):
-    from datetime import datetime, timezone
     d = MagicMock()
     d.id = kwargs.get("id", 1)
     d.deployment_id = kwargs.get("deployment_id", "dep_test")

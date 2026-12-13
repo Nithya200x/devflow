@@ -23,7 +23,9 @@ export default function Projects() {
   }, []);
 
   useEffect(() => {
-    fetchProjects();
+    let active = true;
+    Promise.resolve().then(() => { if (active) fetchProjects(); });
+    return () => { active = false; };
   }, [fetchProjects]);
 
   const columns = [

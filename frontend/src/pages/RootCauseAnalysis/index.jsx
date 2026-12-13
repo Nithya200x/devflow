@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FiSearch, FiCpu, FiAlertTriangle, FiLayers, FiRefreshCw, FiBarChart2, FiTarget, FiTool, FiTrendingUp, FiShield, FiClock, FiUser, FiList, FiEye } from 'react-icons/fi';
 import * as orchestrationService from '../../services/orchestrationService';
+import { formatDate } from '../../utils/helpers';
+import { useToast } from '../../components/Notifications/toastContext';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { EmptyState } from '../../components/Common/EmptyState';
@@ -65,7 +67,7 @@ function IncidentAnalysisView({ incidentId, onBack }) {
     }
   }, [incidentId]);
 
-  useEffect(() => { fetchAnalysis(); }, [fetchAnalysis]);
+  useEffect(() => { (async () => { await fetchAnalysis(); })(); }, [fetchAnalysis]);
 
   // Keep polling while an analysis is pending so results appear without a manual refresh.
   const shouldPoll = !error && !pollTimeout && analysis?.status === 'pending';
@@ -218,7 +220,7 @@ function IncidentAnalysisView({ incidentId, onBack }) {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {meta.provider && <div>Provider: <strong>{meta.provider}</strong></div>}
                 {meta.model && <div>Model: <strong>{meta.model}</strong></div>}
-                {meta.analyzed_at && <div>Analyzed: <strong>{new Date(meta.analyzed_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</strong></div>}
+                {meta.analyzed_at && <div>Analyzed: <strong>{formatDate(meta.analyzed_at)}</strong></div>}
                 {meta.prompt_version && <div>Prompt v: <strong>{meta.prompt_version}</strong></div>}
               </div>
             </Section>
@@ -252,7 +254,7 @@ function AnalysisCard({ analysis }) {
     <div
       className="glass-panel"
       style={{ cursor: 'pointer' }}
-      onClick={() => navigate(`/orchestration/incidents/${analysis.incident_id}`)}
+      onClick={() => navigate(`/orchestration/root-cause/${analysis.incident_id}`)}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
         <div>
@@ -288,7 +290,7 @@ function AnalysisCard({ analysis }) {
       )}
       {analysis.created_at && (
         <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-          {new Date(analysis.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+          {formatDate(analysis.created_at)}
         </div>
       )}
     </div>
@@ -296,13 +298,16 @@ function AnalysisCard({ analysis }) {
 }
 
 export default function RootCauseAnalysis() {
+  const { incidentId: routeIncidentId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const toast = useToast();
   const [analyses, setAnalyses] = useState([]);
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [selectedIncident, setSelectedIncident] = useState(null);
   const [triggering, setTriggering] = useState(null);
-  const [activeTab, setActiveTab] = useState('all');
+  const activeTab = searchParams.get('tab') === 'critical' ? 'critical' : 'all';
 
   const fetchData = useCallback(async () => {
     try {
@@ -320,25 +325,26 @@ export default function RootCauseAnalysis() {
     }
   }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
   const handleQuickAnalyze = async (incidentId) => {
     try {
       setTriggering(incidentId);
       await orchestrationService.triggerAnalysis(incidentId);
+      toast.info(`AI analysis queued for ${incidentId}`);
       await fetchData();
     } catch (e) {
-      console.error('Analysis trigger failed:', e);
+      toast.error(e?.response?.data?.msg || 'Failed to trigger AI analysis');
     } finally {
       setTriggering(null);
     }
   };
 
-  if (selectedIncident) {
+  if (routeIncidentId) {
     return (
       <IncidentAnalysisView
-        incidentId={selectedIncident}
-        onBack={() => setSelectedIncident(null)}
+        incidentId={routeIncidentId}
+        onBack={() => navigate('/orchestration/root-cause')}
       />
     );
   }
@@ -361,13 +367,13 @@ export default function RootCauseAnalysis() {
         <div style={{ display: 'flex', gap: '0.5rem' }}>
           <button
             className={`btn ${activeTab === 'all' ? '' : 'btn-ghost'}`}
-            onClick={() => setActiveTab('all')}
+            onClick={() => setSearchParams({}, { replace: true })}
           >
             All ({analyses.length})
           </button>
           <button
             className={`btn ${activeTab === 'critical' ? '' : 'btn-ghost'}`}
-            onClick={() => setActiveTab('critical')}
+            onClick={() => setSearchParams({ tab: 'critical' }, { replace: true })}
           >
             Critical/High ({criticalAnalyses.length})
           </button>
@@ -401,7 +407,7 @@ export default function RootCauseAnalysis() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
             {pendingIncidents.slice(0, 20).map(i => (
               <div key={i.incident_id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem', background: 'rgba(255,255,255,0.03)', borderRadius: '6px' }}>
-                <div style={{ cursor: 'pointer' }} onClick={() => setSelectedIncident(i.incident_id)}>
+                <div style={{ cursor: 'pointer' }} onClick={() => navigate(`/orchestration/root-cause/${i.incident_id}`)}>
                   <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{i.incident_id}</div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{i.summary}</div>
                 </div>
@@ -428,7 +434,7 @@ export default function RootCauseAnalysis() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             {analyses.slice(0, 5).filter(a => a.suggested_fixes?.length > 0).map(a => (
               <div key={a.incident_id} style={{ padding: '0.75rem', background: 'rgba(255,255,255,0.03)', borderRadius: '6px' }}>
-                <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.5rem', cursor: 'pointer' }} onClick={() => setSelectedIncident(a.incident_id)}>
+                <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.5rem', cursor: 'pointer' }} onClick={() => navigate(`/orchestration/root-cause/${a.incident_id}`)}>
                   {a.incident_id}
                 </div>
                 <ul style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>

@@ -12,9 +12,6 @@ export const getAlertHistory = (params = {}) =>
 export const getAlertStats = () =>
   api.get('/alertmanager/alerts/stats').then(r => r.data);
 
-export const getAlertDetail = (fingerprint) =>
-  api.get(`/alertmanager/alerts/${fingerprint}`).then(r => r.data);
-
 export const getSilences = () =>
   api.get('/alertmanager/silences').then(r => r.data);
 

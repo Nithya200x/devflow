@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiFileText, FiExternalLink, FiClock } from 'react-icons/fi';
+import { FiArrowLeft, FiFileText, FiClock } from 'react-icons/fi';
 import * as orchestrationService from '../../services/orchestrationService';
+import { formatDate } from '../../utils/helpers';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { EmptyState } from '../../components/Common/EmptyState';
@@ -25,7 +26,7 @@ export default function EvidenceViewer() {
     }
   }, [incidentId]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;
@@ -37,12 +38,6 @@ export default function EvidenceViewer() {
     if (!bySource[ev.source]) bySource[ev.source] = [];
     bySource[ev.source].push(ev);
   });
-
-  const formatDuration = (seconds) => {
-    if (!seconds && seconds !== 0) return '-';
-    if (seconds < 60) return `${Math.round(seconds)}s`;
-    return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
-  };
 
   return (
     <div>
@@ -80,7 +75,7 @@ export default function EvidenceViewer() {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                       <FiClock size={12} style={{ marginRight: '0.3rem' }} />
-                      {ev.collected_at ? new Date(ev.collected_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}
+                      {ev.collected_at ? formatDate(ev.collected_at) : '—'}
                     </span>
                     <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>{ev.evidence_id}</span>
                   </div>

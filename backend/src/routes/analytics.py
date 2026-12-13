@@ -1,13 +1,12 @@
-import json
 import logging
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
-from sqlalchemy import func, text
+from sqlalchemy import text
 
 from extensions import db
-from models import Deployment, Incident, ConnectedProject, User
+from models import Deployment, Incident
 from services.prometheus_service import prometheus_service
 
 logger = logging.getLogger(__name__)

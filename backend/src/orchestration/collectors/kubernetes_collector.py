@@ -20,7 +20,6 @@ class KubernetesEvidenceCollector(BaseEvidenceCollector):
 
         metadata = {}
         logs_data = []
-        metrics = {}
 
         if pod_name and namespace:
             pod = self._k8s.get_pod(name=pod_name, namespace=namespace)
@@ -42,7 +41,6 @@ class KubernetesEvidenceCollector(BaseEvidenceCollector):
             pods = self._k8s.list_pods(namespace=namespace)
             metadata = {"namespace": namespace, "pods": pods}
         else:
-            metrics = self._k8s.get_cluster_metrics()
             pods = self._k8s.list_pods()
             metadata = {"pods": pods[:10]}
 

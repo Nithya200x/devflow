@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { FiServer, FiBox, FiActivity, FiList, FiGrid, FiLayers, FiDatabase, FiMonitor } from 'react-icons/fi';
+import { FiServer, FiBox, FiActivity, FiList, FiGrid, FiLayers, FiMonitor } from 'react-icons/fi';
 import * as k8sService from '../../services/kubernetesService';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
@@ -255,7 +255,7 @@ export default function Clusters() {
   }, []);
 
   useEffect(() => {
-    fetchAll();
+    (async () => { await fetchAll(); })();
   }, [fetchAll]);
 
   usePolling(fetchAll, 10000);

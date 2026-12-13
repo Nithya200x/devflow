@@ -328,6 +328,8 @@ class SeverityEngine:
                     result["container_id"] = meta.get("container_id", result.get("container_id", ""))
 
         if event_types:
+            if EventType.DEPLOYMENT_FAILED in event_types and result.get("deployment_status") != "unavailable":
+                result["deployment_status"] = "failed"
             result["health_check_failed"] = sum(
                 1 for e in event_types if e == EventType.HEALTH_CHECK_FAILED
             )

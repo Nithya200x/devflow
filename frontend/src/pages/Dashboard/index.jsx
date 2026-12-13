@@ -5,6 +5,7 @@ import {
   FiGitBranch, FiBarChart2, FiShield, FiLayers
 } from 'react-icons/fi';
 import { useAuth } from '../../hooks/useAuth';
+import { formatDate } from '../../utils/helpers';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { HealthStatus } from '../../components/Common/StatusBadge';
@@ -96,7 +97,7 @@ export default function Dashboard() {
     }
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => { (async () => { await fetchAll(); })(); }, [fetchAll]);
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchAll} />;
@@ -243,7 +244,7 @@ export default function Dashboard() {
                 <div className="activity-desc">
                   <div className="activity-text">AI RCA generated · {a.root_cause || 'Analysis complete'}</div>
                   <div className="activity-time">
-                    Incident {a.incident_id} · {a.analyzed_at ? new Date(a.analyzed_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Recently'}
+                    Incident {a.incident_id} · {a.analyzed_at ? formatDate(a.analyzed_at) : 'Recently'}
                   </div>
                 </div>
               </div>
@@ -260,7 +261,7 @@ export default function Dashboard() {
                     <span className={`badge ${inc.severity === 'critical' || inc.severity === 'high' ? 'danger' : inc.severity === 'medium' ? 'warning' : 'success'}`} style={{ fontSize: '0.6rem', padding: '0.1rem 0.4rem' }}>
                       {inc.severity}
                     </span>
-                    {' '}· {inc.created_at ? new Date(inc.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Recently'}
+                    {' '}· {inc.created_at ? formatDate(inc.created_at) : 'Recently'}
                   </div>
                 </div>
               </div>
