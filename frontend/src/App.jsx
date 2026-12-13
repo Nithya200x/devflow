@@ -65,7 +65,7 @@ function App() {
               <Route path="/monitoring/live" element={<AppLayout><GrafanaLiveDashboard /></AppLayout>} />
               <Route path="/github" element={<AppLayout><Github /></AppLayout>} />
               <Route path="/github/repos" element={<AppLayout><Repositories /></AppLayout>} />
-              <Route path="/github/repos/:repoId" element={<AppLayout><RepositoryDetail /></AppLayout>} />
+              <Route path="/github/repos/:repoId" element={<Navigate to="/repositories/:repoId?tab=overview" replace />} />
               <Route path="/github/repos/:repoId/commits" element={<AppLayout><Commits /></AppLayout>} />
               <Route path="/github/repos/:repoId/pulls" element={<AppLayout><PullRequests /></AppLayout>} />
               <Route path="/github/repos/:repoId/branches" element={<AppLayout><Branches /></AppLayout>} />
