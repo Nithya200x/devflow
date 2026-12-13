@@ -7,34 +7,17 @@ import { LoadingSpinner } from './components/Common/LoadingSpinner';
 
 const Login = lazy(() => import('./pages/Login'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Projects = lazy(() => import('./pages/Projects'));
 const Deployments = lazy(() => import('./pages/Deployments'));
-const Clusters = lazy(() => import('./pages/Clusters'));
-const Github = lazy(() => import('./pages/Github'));
 const Repositories = lazy(() => import('./pages/Repositories'));
-const RepositoryDetail = lazy(() => import('./pages/RepositoryDetail'));
-const RepositoryDeployments = lazy(() => import('./pages/RepositoryDeployments'));
-const RepositorySettings = lazy(() => import('./pages/RepositorySettings'));
-const Commits = lazy(() => import('./pages/Commits'));
-const PullRequests = lazy(() => import('./pages/PullRequests'));
-const Branches = lazy(() => import('./pages/Branches'));
-const OrchestrationDashboard = lazy(() => import('./pages/OrchestrationDashboard'));
-const OrchestrationIncidents = lazy(() => import('./pages/OrchestrationIncidents'));
-const IncidentDetails = lazy(() => import('./pages/IncidentDetails'));
-const EvidenceViewer = lazy(() => import('./pages/EvidenceViewer'));
-const TimelineViewer = lazy(() => import('./pages/TimelineViewer'));
-const RootCauseAnalysis = lazy(() => import('./pages/RootCauseAnalysis'));
-const Notifications = lazy(() => import('./pages/Notifications'));
-const MonitoringDashboard = lazy(() => import('./pages/Monitoring'));
-const PrometheusMetrics = lazy(() => import('./pages/Monitoring/Metrics'));
-const GrafanaDashboards = lazy(() => import('./pages/Monitoring/Dashboards'));
-const ActiveAlerts = lazy(() => import('./pages/Monitoring/Alerts'));
-const GrafanaLiveDashboard = lazy(() => import('./pages/Monitoring/Live'));
 const RepositoryCommandCenter = lazy(() => import('./pages/RepositoryCommandCenter'));
-const Architecture = lazy(() => import('./pages/Architecture'));
-const ActivityTimeline = lazy(() => import('./pages/ActivityTimeline'));
+const Incidents = lazy(() => import('./pages/Incidents'));
+const AIAnalysis = lazy(() => import('./pages/AIAnalysis'));
+const Observability = lazy(() => import('./pages/Observability'));
+const Infrastructure = lazy(() => import('./pages/Infrastructure'));
 const AnalyticsDashboard = lazy(() => import('./pages/Analytics'));
+const Notifications = lazy(() => import('./pages/Notifications'));
 const Diagnostics = lazy(() => import('./pages/Diagnostics'));
+const Architecture = lazy(() => import('./pages/Architecture'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 function App() {
@@ -46,36 +29,46 @@ function App() {
             <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/" element={<AppLayout><Dashboard /></AppLayout>} />
-              <Route path="/projects" element={<Navigate to="/github/repos" replace />} />
-              <Route path="/deployments" element={<AppLayout><Deployments /></AppLayout>} />
-              <Route path="/clusters" element={<AppLayout><Clusters /></AppLayout>} />
-              <Route path="/incidents" element={<Navigate to="/orchestration/incidents" replace />} />
-              <Route path="/orchestration" element={<AppLayout><OrchestrationDashboard /></AppLayout>} />
-              <Route path="/orchestration/incidents" element={<AppLayout><OrchestrationIncidents /></AppLayout>} />
-              <Route path="/orchestration/incidents/:incidentId" element={<AppLayout><IncidentDetails /></AppLayout>} />
-              <Route path="/orchestration/evidence/:incidentId" element={<AppLayout><EvidenceViewer /></AppLayout>} />
-              <Route path="/orchestration/timeline/:incidentId" element={<AppLayout><TimelineViewer /></AppLayout>} />
-              <Route path="/orchestration/root-cause" element={<AppLayout><RootCauseAnalysis /></AppLayout>} />
-              <Route path="/orchestration/root-cause/:incidentId" element={<AppLayout><RootCauseAnalysis /></AppLayout>} />
-              <Route path="/orchestration/notifications" element={<AppLayout><Notifications /></AppLayout>} />
-              <Route path="/monitoring" element={<AppLayout><MonitoringDashboard /></AppLayout>} />
-              <Route path="/monitoring/metrics" element={<AppLayout><PrometheusMetrics /></AppLayout>} />
-              <Route path="/monitoring/dashboards" element={<AppLayout><GrafanaDashboards /></AppLayout>} />
-              <Route path="/monitoring/alerts" element={<AppLayout><ActiveAlerts /></AppLayout>} />
-              <Route path="/monitoring/live" element={<AppLayout><GrafanaLiveDashboard /></AppLayout>} />
-              <Route path="/github" element={<AppLayout><Github /></AppLayout>} />
-              <Route path="/github/repos" element={<AppLayout><Repositories /></AppLayout>} />
-              <Route path="/github/repos/:repoId" element={<Navigate to="/repositories/:repoId?tab=overview" replace />} />
-              <Route path="/github/repos/:repoId/commits" element={<AppLayout><Commits /></AppLayout>} />
-              <Route path="/github/repos/:repoId/pulls" element={<AppLayout><PullRequests /></AppLayout>} />
-              <Route path="/github/repos/:repoId/branches" element={<AppLayout><Branches /></AppLayout>} />
-              <Route path="/github/repos/:repoId/deployments" element={<AppLayout><RepositoryDeployments /></AppLayout>} />
-              <Route path="/github/repos/:repoId/settings" element={<AppLayout><RepositorySettings /></AppLayout>} />
-              <Route path="/architecture" element={<AppLayout><Architecture /></AppLayout>} />
-              <Route path="/activity" element={<AppLayout><ActivityTimeline /></AppLayout>} />
-              <Route path="/analytics" element={<AppLayout><AnalyticsDashboard /></AppLayout>} />
-              <Route path="/diagnostics" element={<AppLayout><Diagnostics /></AppLayout>} />
+              <Route path="/repositories" element={<AppLayout><Repositories /></AppLayout>} />
               <Route path="/repositories/:id" element={<AppLayout><RepositoryCommandCenter /></AppLayout>} />
+              <Route path="/deployments" element={<AppLayout><Deployments /></AppLayout>} />
+              <Route path="/incidents" element={<AppLayout><Incidents /></AppLayout>} />
+              <Route path="/ai-analysis" element={<AppLayout><AIAnalysis /></AppLayout>} />
+              <Route path="/observability" element={<AppLayout><Observability /></AppLayout>} />
+              <Route path="/observability/metrics" element={<Navigate to="/observability?tab=metrics" replace />} />
+              <Route path="/observability/live" element={<Navigate to="/observability?tab=live" replace />} />
+              <Route path="/observability/dashboards" element={<Navigate to="/observability?tab=dashboards" replace />} />
+              <Route path="/observability/alerts" element={<Navigate to="/observability?tab=alerts" replace />} />
+              <Route path="/infrastructure" element={<AppLayout><Infrastructure /></AppLayout>} />
+              <Route path="/infrastructure/kubernetes" element={<Navigate to="/infrastructure?tab=kubernetes" replace />} />
+              <Route path="/infrastructure/docker" element={<Navigate to="/infrastructure?tab=docker" replace />} />
+              <Route path="/analytics" element={<AppLayout><AnalyticsDashboard /></AppLayout>} />
+              <Route path="/notifications" element={<AppLayout><Notifications /></AppLayout>} />
+              <Route path="/diagnostics" element={<AppLayout><Diagnostics /></AppLayout>} />
+              <Route path="/architecture" element={<AppLayout><Architecture /></AppLayout>} />
+              {/* Legacy redirects */}
+              <Route path="/projects" element={<Navigate to="/repositories" replace />} />
+              <Route path="/github/repos" element={<Navigate to="/repositories" replace />} />
+              <Route path="/github/repos/:repoId" element={<Navigate to="/repositories/:repoId?tab=overview" replace />} />
+              <Route path="/github/repos/:repoId/commits" element={<Navigate to="/repositories/:repoId?tab=commits" replace />} />
+              <Route path="/github/repos/:repoId/pulls" element={<Navigate to="/repositories/:repoId?tab=pulls" replace />} />
+              <Route path="/github/repos/:repoId/branches" element={<Navigate to="/repositories/:repoId?tab=branches" replace />} />
+              <Route path="/github/repos/:repoId/deployments" element={<Navigate to="/repositories/:repoId?tab=pipeline" replace />} />
+              <Route path="/github/repos/:repoId/settings" element={<Navigate to="/repositories/:repoId?tab=overview" replace />} />
+              <Route path="/orchestration" element={<Navigate to="/incidents" replace />} />
+              <Route path="/orchestration/incidents" element={<Navigate to="/incidents" replace />} />
+              <Route path="/orchestration/incidents/:incidentId" element={<Navigate to="/incidents/:incidentId" replace />} />
+              <Route path="/orchestration/root-cause" element={<Navigate to="/ai-analysis" replace />} />
+              <Route path="/orchestration/root-cause/:incidentId" element={<Navigate to="/ai-analysis/:incidentId" replace />} />
+              <Route path="/orchestration/notifications" element={<Navigate to="/notifications" replace />} />
+              <Route path="/monitoring" element={<Navigate to="/observability" replace />} />
+              <Route path="/monitoring/metrics" element={<Navigate to="/observability?tab=metrics" replace />} />
+              <Route path="/monitoring/dashboards" element={<Navigate to="/observability?tab=dashboards" replace />} />
+              <Route path="/monitoring/alerts" element={<Navigate to="/observability?tab=alerts" replace />} />
+              <Route path="/monitoring/live" element={<Navigate to="/observability?tab=live" replace />} />
+              <Route path="/clusters" element={<Navigate to="/infrastructure?tab=kubernetes" replace />} />
+              <Route path="/activity" element={<Navigate to="/analytics?tab=activity" replace />} />
+              <Route path="/github" element={<Navigate to="/repositories" replace />} />
               <Route path="*" element={<AppLayout><NotFound /></AppLayout>} />
             </Routes>
           </Suspense>

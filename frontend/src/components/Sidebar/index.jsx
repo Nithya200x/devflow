@@ -3,52 +3,69 @@ import {
   FiLayout, FiBox, FiGitBranch, FiGithub, FiServer, FiAlertTriangle,
   FiActivity, FiCpu, FiBarChart2, FiShield, FiLogOut,
   FiLayers, FiTerminal, FiMonitor, FiClock, FiTrendingUp, FiTool,
-  FiBell, FiSend, FiCompass, FiGrid,
+  FiBell, FiSend, FiCompass, FiGrid, FiDatabase, FiSettings,
 } from 'react-icons/fi';
 import { useAuth } from '../../hooks/useAuth';
 import { getInitials } from '../../utils/helpers';
 
 const NAV_SECTIONS = [
   {
-    label: 'Command Center',
+    label: 'Overview',
     items: [
       { path: '/', label: 'Dashboard', icon: FiLayout },
-      { path: '/projects', label: 'Projects', icon: FiBox },
-      { path: '/github/repos', label: 'Repositories', icon: FiGitBranch },
     ],
   },
   {
-    label: 'Operations',
+    label: 'Code',
+    items: [
+      { path: '/repositories', label: 'Repositories', icon: FiGitBranch },
+    ],
+  },
+  {
+    label: 'Delivery',
     items: [
       { path: '/deployments', label: 'Deployments', icon: FiTerminal },
-      { path: '/orchestration', label: 'Orchestration', icon: FiCompass },
-      { path: '/orchestration/incidents', label: 'Incidents', icon: FiAlertTriangle },
-      { path: '/orchestration/root-cause', label: 'AI Analysis', icon: FiActivity },
-      { path: '/orchestration/notifications', label: 'Notifications', icon: FiSend },
-      { path: '/monitoring', label: 'Observability', icon: FiBarChart2 },
-      { path: '/monitoring/dashboards', label: 'Dashboards', icon: FiGrid },
-      { path: '/monitoring/alerts', label: 'Alertmanager', icon: FiBell },
     ],
   },
   {
-    label: 'Insights',
+    label: 'Incidents',
     items: [
-      { path: '/activity', label: 'Activity', icon: FiClock },
-      { path: '/analytics', label: 'Analytics', icon: FiTrendingUp },
-      { path: '/architecture', label: 'Architecture', icon: FiLayers },
-      { path: '/diagnostics', label: 'Diagnostics', icon: FiTool },
+      { path: '/incidents', label: 'Incidents', icon: FiAlertTriangle },
+      { path: '/ai-analysis', label: 'AI Analysis', icon: FiActivity },
+    ],
+  },
+  {
+    label: 'Observability',
+    items: [
+      { path: '/observability', label: 'Overview', icon: FiBarChart2 },
+      { path: '/observability/metrics', label: 'Metrics', icon: FiCpu },
+      { path: '/observability/live', label: 'Live', icon: FiMonitor },
+      { path: '/observability/dashboards', label: 'Dashboards', icon: FiGrid },
+      { path: '/observability/alerts', label: 'Alerts', icon: FiBell },
     ],
   },
   {
     label: 'Infrastructure',
     items: [
-      { path: '/github', label: 'GitHub', icon: FiGithub },
-      { path: '/clusters', label: 'Kubernetes', icon: FiServer },
-      { path: '/monitoring/metrics', label: 'Metrics', icon: FiCpu },
-      { path: '/monitoring/live', label: 'Live Dashboard', icon: FiMonitor },
+      { path: '/infrastructure', label: 'Overview', icon: FiServer },
+      { path: '/infrastructure/kubernetes', label: 'Kubernetes', icon: FiDatabase },
+      { path: '/infrastructure/docker', label: 'Docker', icon: FiBox },
     ],
   },
-
+  {
+    label: 'Insights',
+    items: [
+      { path: '/analytics', label: 'Analytics', icon: FiTrendingUp },
+    ],
+  },
+  {
+    label: 'System',
+    items: [
+      { path: '/notifications', label: 'Notifications', icon: FiSend },
+      { path: '/diagnostics', label: 'Diagnostics', icon: FiTool },
+      { path: '/architecture', label: 'Architecture', icon: FiLayers },
+    ],
+  },
 ];
 
 export function Sidebar() {
@@ -57,7 +74,9 @@ export function Sidebar() {
   const { user, logout } = useAuth();
 
   const isActive = (path) => {
-    if (['/', '/orchestration', '/monitoring', '/github'].includes(path)) {
+    if (['/', '/repositories', '/deployments', '/incidents', '/ai-analysis', 
+         '/observability', '/infrastructure', '/analytics', '/notifications', 
+         '/diagnostics', '/architecture'].includes(path)) {
       return location.pathname === path ? 'active' : '';
     }
     return location.pathname.startsWith(path) ? 'active' : '';
