@@ -257,6 +257,35 @@ def create_app(testing=False):
         except Exception as e:
             logger.warning("Prometheus incident detector init skipped: %s", e)
 
+        # Deployment reconciliation background job
+        try:
+            import threading
+            import time
+            from services.deployment_service import DeploymentService
+            from models import User
+
+            def deployment_reconciliation_worker():
+                """Background worker to reconcile stale deployments every 60 seconds."""
+                with app.app_context():
+                    while True:
+                        try:
+                            time.sleep(60)
+                            # Get system user for reconciliation
+                            user = User.query.filter_by(username="system").first()
+                            if user:
+                                DeploymentService.reconcile_stale_deployments(user)
+                                logger.debug("Deployment reconciliation completed")
+                            else:
+                                logger.debug("No system user found, skipping deployment reconciliation")
+                        except Exception as e:
+                            logger.warning("Deployment reconciliation error: %s", e)
+
+            reconciliation_thread = threading.Thread(target=deployment_reconciliation_worker, daemon=True)
+            reconciliation_thread.start()
+            logger.info("Deployment reconciliation background job started (60s interval)")
+        except Exception as e:
+            logger.warning("Deployment reconciliation background job init skipped: %s", e)
+
     logger.info(f"{Config.APP_NAME} v{Config.APP_VERSION} started")
     return app
 

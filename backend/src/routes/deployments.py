@@ -14,6 +14,12 @@ deployments_bp = Blueprint('deployments', __name__)
 def list_deployments():
     project_id = request.args.get('project_id', type=int)
     try:
+        # Reconcile stale deployments before returning
+        current_username = get_jwt_identity()
+        from models import User
+        user = User.query.filter_by(username=current_username).first()
+        DeploymentService.reconcile_stale_deployments(user)
+        
         deployments = DeploymentService.get_all(project_id=project_id)
         return jsonify(deployments), 200
     except DeploymentServiceError as e:

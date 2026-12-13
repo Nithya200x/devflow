@@ -1,5 +1,7 @@
 import json
 import logging
+import os
+from datetime import datetime, timedelta
 
 from extensions import db
 from models import Deployment, ConnectedProject, User
@@ -10,6 +12,8 @@ from services.github_actions_service import GitHubActionsService
 from services.kubernetes_service import KubernetesService
 
 logger = logging.getLogger(__name__)
+
+DEPLOY_TIMEOUT_MINUTES = int(os.getenv("DEPLOY_TIMEOUT_MINUTES", "15"))
 
 
 class DeploymentServiceError(Exception):
@@ -250,3 +254,196 @@ class DeploymentService:
             "deployed_by": d.deployed_by,
             "created_at": to_iso(d.created_at),
         }
+
+    @staticmethod
+    def _map_github_conclusion(conclusion: str) -> str:
+        """Map GitHub Actions conclusion to deployment status."""
+        if conclusion == "success":
+            return "success"
+        if conclusion in ("failure", "cancelled", "timed_out", "action_required"):
+            return "failed"
+        if conclusion in ("skipped", "neutral"):
+            return "cancelled"
+        return "building"
+
+    @staticmethod
+    def _fetch_github_run(gh: GitHubActionsService, owner: str, repo: str, run_id: int) -> dict:
+        """Fetch a single workflow run by ID."""
+        try:
+            data = gh._get(f"/repos/{owner}/{repo}/actions/runs/{run_id}")
+            return _format_run(data)
+        except Exception as e:
+            logger.warning("Failed to fetch run %s for %s/%s: %s", run_id, owner, repo, e)
+            return {}
+
+    @staticmethod
+    def _build_logs_from_jobs(jobs: list) -> dict:
+        """Build structured logs from GitHub Actions jobs."""
+        logs = {}
+        for job in jobs:
+            job_name = job.get("name", "unknown")
+            steps = job.get("steps", [])
+            logs[job_name] = {
+                "status": job.get("status"),
+                "conclusion": job.get("conclusion"),
+                "started_at": job.get("started_at"),
+                "completed_at": job.get("completed_at"),
+                "duration_seconds": job.get("duration_seconds"),
+                "steps": [
+                    {
+                        "name": s.get("name"),
+                        "status": s.get("status"),
+                        "conclusion": s.get("conclusion"),
+                        "started_at": s.get("started_at"),
+                        "completed_at": s.get("completed_at"),
+                    }
+                    for s in steps
+                ],
+            }
+        return logs
+
+    @staticmethod
+    def reconcile_stale_deployments(user: User = None) -> dict:
+        """
+        Reconcile deployments stuck in 'building', 'running', or 'queued' status.
+        
+        For each deployment with a workflow_run_id, poll GitHub Actions for the run status.
+        Map GitHub conclusion to deployment status.
+        If deployment is older than DEPLOY_TIMEOUT_MINUTES or has no run_id, mark as failed.
+        
+        Args:
+            user: User to use for GitHub API calls. If None, uses a system user.
+            
+        Returns:
+            Dict with reconciliation results.
+        """
+        results = {
+            "checked": 0,
+            "updated": 0,
+            "failed_timeout": 0,
+            "failed_poll": 0,
+            "details": [],
+        }
+        
+        # Find stale deployments
+        stale_statuses = ["building", "running", "queued"]
+        query = Deployment.query.filter(Deployment.status.in_(stale_statuses))
+        
+        stale_deployments = query.all()
+        if not stale_deployments:
+            return results
+        
+        # Get a user for GitHub API calls
+        if user is None:
+            user = User.query.filter_by(username="system").first()
+            if not user:
+                # Create a system user if it doesn't exist
+                user = User(
+                    username="system",
+                    email="system@devflow.local",
+                    name="System",
+                    role="admin",
+                )
+                user.set_password("system")
+                db.session.add(user)
+                db.session.commit()
+        
+        # Get GitHub token for the user
+        if not user or not user.github_token:
+            logger.warning("No GitHub token available for reconciliation")
+            return results
+        
+        token = decrypt_token(user.github_token)
+        auth = PATGitHubAuth(token)
+        gh = GitHubActionsService(auth)
+        
+        timeout_threshold = now() - timedelta(minutes=DEPLOY_TIMEOUT_MINUTES)
+        
+        for dep in stale_deployments:
+            results["checked"] += 1
+            detail = {"deployment_id": dep.deployment_id, "old_status": dep.status}
+            
+            try:
+                project = ConnectedProject.query.filter_by(id=dep.project_id).first()
+                if not project:
+                    detail["error"] = "Project not found"
+                    results["details"].append(detail)
+                    continue
+                
+                owner = project.github_owner
+                repo = project.github_repo
+                run_id = dep.workflow_run_id
+                
+                # Check if timed out
+                if dep.started_at and dep.started_at < timeout_threshold and not run_id:
+                    dep.status = "failed"
+                    logs = json.loads(dep.logs_json or "{}")
+                    logs["error"] = f"Deployment timed out after {DEPLOY_TIMEOUT_MINUTES} minutes with no workflow run ID"
+                    dep.logs_json = json.dumps(logs)
+                    dep.completed_at = now()
+                    db.session.commit()
+                    detail["new_status"] = "failed"
+                    detail["reason"] = "timeout_no_run_id"
+                    results["failed_timeout"] += 1
+                    results["updated"] += 1
+                    results["details"].append(detail)
+                    logger.info("Deployment %s marked as failed (timeout, no run_id)", dep.deployment_id)
+                    continue
+                
+                if not run_id:
+                    detail["reason"] = "no_run_id"
+                    results["details"].append(detail)
+                    continue
+                
+                # Poll GitHub for the run status
+                run = DeploymentService._fetch_github_run(gh, owner, repo, run_id)
+                if not run:
+                    detail["error"] = "Failed to fetch run from GitHub"
+                    results["failed_poll"] += 1
+                    results["details"].append(detail)
+                    continue
+                
+                conclusion = run.get("conclusion")
+                github_status = run.get("status")
+                
+                if github_status in ("completed",):
+                    new_status = DeploymentService._map_github_conclusion(conclusion or "failure")
+                    old_status = dep.status
+                    dep.status = new_status
+                    
+                    if new_status in ("success", "failed", "cancelled"):
+                        dep.completed_at = now()
+                        if new_status == "success":
+                            dep.rollback_available = True
+                    
+                    # Fetch jobs and build logs
+                    try:
+                        jobs = gh.get_workflow_jobs(owner, repo, run_id)
+                        if jobs:
+                            logs = DeploymentService._build_logs_from_jobs(jobs)
+                            existing = json.loads(dep.logs_json or "{}")
+                            existing["jobs"] = logs
+                            dep.logs_json = json.dumps(existing)
+                    except Exception as e:
+                        logger.warning("Failed to fetch jobs for run %s: %s", run_id, e)
+                    
+                    db.session.commit()
+                    detail["new_status"] = new_status
+                    detail["github_conclusion"] = conclusion
+                    detail["github_status"] = github_status
+                    results["updated"] += 1
+                    logger.info("Deployment %s status updated from %s to %s (github: %s/%s)",
+                                dep.deployment_id, old_status, new_status, github_status, conclusion)
+                else:
+                    # Still running
+                    detail["github_status"] = github_status
+                    detail["reason"] = "still_running"
+                
+                results["details"].append(detail)
+                
+            except Exception as e:
+                logger.error("Error reconciling deployment %s: %s", dep.deployment_id, e)
+                detail["error"] = str(e)
+                results["details"].append(detail)
+        
+        return results
