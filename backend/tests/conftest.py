@@ -17,8 +17,7 @@ SRC_PATH = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
 
-try:
-    import flask_limiter
-except ImportError as e:
-    raise RuntimeError('Activate backend\\.venv and run pip install -r requirements.txt') from e
+import importlib.util
+if importlib.util.find_spec("flask_limiter") is None:
+    raise RuntimeError("Activate backend\\.venv and run pip install -r requirements.txt")
 

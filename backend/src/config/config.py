@@ -4,6 +4,15 @@ from datetime import timedelta
 
 logger = logging.getLogger(__name__)
 
+def normalize_database_url(url):
+    if not url:
+        return url
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url[len("postgres://"):]
+    if url.startswith("postgresql://") and not url.startswith("postgresql+"):
+        return "postgresql+psycopg2://" + url[len("postgresql://"):]
+    return url
+
 
 def validate_environment():
     warnings = []
@@ -65,8 +74,8 @@ class Config:
     os.makedirs(database_dir, exist_ok=True)
 
     db_url = os.getenv("DATABASE_URL")
-    if db_url and db_url.startswith("postgres://"):
-        db_url = db_url.replace("postgres://", "postgresql://", 1)
+
+    db_url = normalize_database_url(db_url)
 
     SQLALCHEMY_DATABASE_URI = db_url if db_url else 'sqlite:///' + os.path.join(database_dir, 'app.db')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
@@ -131,3 +140,4 @@ if not Config.SQLALCHEMY_DATABASE_URI.startswith("sqlite://"):
             "sslmode": "require",
         },
     })
+
