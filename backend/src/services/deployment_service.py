@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import time
 from datetime import datetime, timedelta
 
 from extensions import db
@@ -85,6 +86,17 @@ class DeploymentService:
                     "commit_sha": commit_sha,
                 },
             )
+            
+            # Fetch the latest workflow run to get the run_id
+            time.sleep(2)  # Give GitHub a moment to create the run
+            try:
+                run = gh.get_latest_workflow_run(project.github_owner, project.github_repo, "deploy.yml")
+                if run and run.get("id"):
+                    dep.workflow_run_id = run["id"]
+                    logger.info("Deployment %s linked to workflow run %s", dep.deployment_id, run["id"])
+            except Exception as e:
+                logger.warning("Failed to fetch workflow run ID for deployment %s: %s", dep.deployment_id, e)
+            
             dep.status = "building"
             db.session.commit()
             logger.info(

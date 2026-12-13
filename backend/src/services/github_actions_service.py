@@ -85,6 +85,15 @@ class GitHubActionsService:
         resp.raise_for_status()
         return resp.status_code
 
+    def get_latest_workflow_run(self, owner: str, repo: str, workflow_id: str = "deploy.yml") -> dict:
+        """Get the latest workflow run for a specific workflow."""
+        params = {"per_page": 5}
+        data = self._get(f"/repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs", params=params)
+        runs = data.get("workflow_runs", [])
+        if not runs:
+            return {}
+        return _format_run(runs[0])
+
 
 def _format_run(r: dict) -> dict:
     created = r.get("run_started_at") or r.get("created_at", "")
