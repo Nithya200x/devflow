@@ -46,7 +46,7 @@ function App() {
             <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/" element={<AppLayout><Dashboard /></AppLayout>} />
-              <Route path="/projects" element={<AppLayout><Projects /></AppLayout>} />
+              <Route path="/projects" element={<Navigate to="/github/repos" replace />} />
               <Route path="/deployments" element={<AppLayout><Deployments /></AppLayout>} />
               <Route path="/clusters" element={<AppLayout><Clusters /></AppLayout>} />
               <Route path="/incidents" element={<Navigate to="/orchestration/incidents" replace />} />
