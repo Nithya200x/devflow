@@ -239,8 +239,8 @@ class AIService(AIAnalysisService):
     def classify_root_cause(self, incident: OrchestrationIncident, evidence: List[Any]) -> str:
         result = self.analyze_incident(incident, evidence)
         if isinstance(result, dict):
-            return result.get("root_cause", "unknown")
-        return "unknown"
+            return result.get("root_cause", "Unclassified") or "Unclassified"
+        return "Unclassified"
 
     def _get_related_incidents(self, incident: OrchestrationIncident) -> List[OrchestrationIncident]:
         try:

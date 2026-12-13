@@ -133,7 +133,7 @@ export default function Dashboard() {
           <div className="stat-icon-wrap green"><FiServer size={22} /></div>
           <div className="stat-body">
             <h3>Healthy Services</h3>
-            <p>{healthyCount}/7</p>
+            <p>{healthyCount}/{Object.keys(serviceHealth).length || 7}</p>
             <div className="stat-trend up"><FiActivity size={12} /> Live health check</div>
           </div>
         </div>
@@ -149,7 +149,7 @@ export default function Dashboard() {
         <div className="glass-panel stat-card card-hover" onClick={() => navigate('/orchestration/root-cause')}>
           <div className="stat-icon-wrap violet"><FiCpu size={22} /></div>
           <div className="stat-body">
-            <h3>AI Fixes Generated</h3>
+            <h3>AI analyses (all time)</h3>
             <p>{aiFixes}</p>
             {aiFixes > 0 && <div className="stat-trend up"><FiActivity size={12} /> Groq LLM active</div>}
           </div>
@@ -323,3 +323,4 @@ export default function Dashboard() {
     </div>
   );
 }
+

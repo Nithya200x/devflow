@@ -12,5 +12,8 @@ cd frontend; npm run dev
 ``n## Tests
 ``powershell
 .\scripts\test.ps1
-``n## Demo
+``n## Seed demo data
+```powershell
+python scripts/seed_demo.py
+```
 POST DEPLOYMENT_FAILED event to /api/v1/orchestration/events then GET incidents.
