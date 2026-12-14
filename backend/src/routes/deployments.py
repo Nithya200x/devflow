@@ -40,6 +40,7 @@ def create_deployment():
     commit_sha = cleaned['commit_sha']
     environment = cleaned['environment']
     demo_mode = data.get('demo_mode', False)
+    force_failure = data.get('force_failure', False)
 
     project = ConnectedProject.query.filter_by(id=project_id, connected_by=current_username).first()
     if not project:
@@ -53,12 +54,34 @@ def create_deployment():
             environment=environment,
             triggered_by=current_username,
             demo_mode=demo_mode,
+            force_failure=force_failure,
         )
         from services.repository_health_service import get_health_service
         get_health_service().invalidate(project_id)
         return jsonify(dep), 201
     except DeploymentServiceError as e:
         return jsonify({"msg": str(e)}), 502
+
+
+@deployments_bp.route('/latest', methods=['GET'])
+@jwt_required()
+def get_latest_deployment():
+    current_username = get_jwt_identity()
+    project_id = request.args.get('project_id', type=int)
+    if not project_id:
+        return jsonify({"msg": "project_id required"}), 400
+    
+    project = ConnectedProject.query.filter_by(id=project_id, connected_by=current_username).first()
+    if not project:
+        return jsonify({"msg": "Project not found"}), 404
+    
+    try:
+        dep = DeploymentService.get_latest_deployment(project_id)
+        if not dep:
+            return jsonify(None), 200
+        return jsonify(dep), 200
+    except DeploymentServiceError as e:
+        return jsonify({"msg": str(e)}), 400
 
 
 @deployments_bp.route('/<int:deployment_id>', methods=['GET'])

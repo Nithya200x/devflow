@@ -85,6 +85,69 @@ class GitHubActionsService:
         resp.raise_for_status()
         return resp.status_code
 
+    def find_workflow_run_by_dispatch(
+        self, owner: str, repo: str, workflow_id: str = "deploy.yml",
+        ref: str = "main", sha: str = None, since: str = None,
+        max_retries: int = 10, retry_interval: int = 1
+    ) -> dict:
+        """
+        Find a workflow run that matches the dispatch criteria.
+        Retries up to max_retries times with retry_interval seconds between attempts.
+        
+        Args:
+            owner: Repository owner
+            repo: Repository name
+            workflow_id: Workflow file name (default: deploy.yml)
+            ref: Git ref that was dispatched
+            sha: Commit SHA that was dispatched (optional)
+            since: ISO timestamp of when dispatch was sent (optional)
+            max_retries: Maximum number of retry attempts
+            retry_interval: Seconds between retries
+            
+        Returns:
+            Formatted run dict or empty dict if not found
+        """
+        import time
+        from datetime import datetime
+        
+        dispatch_time = datetime.utcnow() if since is None else datetime.fromisoformat(since.replace('Z', '+00:00'))
+        
+        for attempt in range(max_retries):
+            try:
+                params = {"per_page": 20}
+                data = self._get(f"/repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs", params=params)
+                runs = data.get("workflow_runs", [])
+                
+                for run in runs:
+                    # Check if run matches our dispatch criteria
+                    if run.get("head_branch") != ref:
+                        continue
+                    if sha and run.get("head_sha") != sha:
+                        continue
+                    
+                    # Check run was created after dispatch
+                    run_started = run.get("run_started_at") or run.get("created_at", "")
+                    if run_started:
+                        try:
+                            run_time = datetime.strptime(run_started, "%Y-%m-%dT%H:%M:%SZ")
+                            if run_time < dispatch_time:
+                                continue
+                        except Exception:
+                            pass
+                    
+                    # Found a matching run
+                    logger.info("Found matching workflow run %s for %s/%s ref=%s", run.get("id"), owner, repo, ref)
+                    return _format_run(run)
+                    
+            except Exception as e:
+                logger.warning("Attempt %d/%d failed to find workflow run: %s", attempt + 1, max_retries, e)
+            
+            if attempt < max_retries - 1:
+                time.sleep(retry_interval)
+        
+        logger.warning("No matching workflow run found after %d attempts for %s/%s", max_retries, owner, repo)
+        return {}
+
     def get_latest_workflow_run(self, owner: str, repo: str, workflow_id: str = "deploy.yml") -> dict:
         """Get the latest workflow run for a specific workflow."""
         params = {"per_page": 5}

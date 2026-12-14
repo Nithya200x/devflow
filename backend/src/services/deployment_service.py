@@ -50,6 +50,7 @@ class DeploymentService:
         environment: str,
         triggered_by: str,
         demo_mode: bool = False,
+        force_failure: bool = False,
     ) -> dict:
         project = ConnectedProject.query.filter_by(id=project_id).first()
         if not project:
@@ -62,7 +63,7 @@ class DeploymentService:
         # Demo mode: simulate deployment without GitHub
         if demo_mode or not user or not user.github_token:
             return DeploymentService._trigger_demo_deployment(
-                project_id, branch, commit_sha, environment, triggered_by, demo_mode
+                project_id, branch, commit_sha, environment, triggered_by, force_failure
             )
 
         gh = DeploymentService._get_gh_actions(user)
@@ -84,6 +85,9 @@ class DeploymentService:
         db.session.commit()
 
         try:
+            from utils.time import to_iso
+            dispatch_time = to_iso(now())
+            
             gh.trigger_workflow_dispatch(
                 owner=project.github_owner,
                 repo=project.github_repo,
@@ -95,10 +99,18 @@ class DeploymentService:
                 },
             )
             
-            # Fetch the latest workflow run to get the run_id
-            time.sleep(2)  # Give GitHub a moment to create the run
+            # Find the workflow run by matching dispatch time and ref
             try:
-                run = gh.get_latest_workflow_run(project.github_owner, project.github_repo, "deploy.yml")
+                run = gh.find_workflow_run_by_dispatch(
+                    owner=project.github_owner,
+                    repo=project.github_repo,
+                    workflow_id="deploy.yml",
+                    ref=branch,
+                    sha=commit_sha,
+                    since=dispatch_time,
+                    max_retries=10,
+                    retry_interval=1,
+                )
                 if run and run.get("id"):
                     dep.workflow_run_id = run["id"]
                     logger.info("Deployment %s linked to workflow run %s", dep.deployment_id, run["id"])
@@ -220,6 +232,13 @@ class DeploymentService:
     @staticmethod
     def get_by_id(deployment_id: int) -> dict:
         dep = Deployment.query.get_or_404(deployment_id)
+        return DeploymentService._deployment_to_dict(dep)
+
+    @staticmethod
+    def get_latest_deployment(project_id: int) -> dict:
+        dep = Deployment.query.filter_by(project_id=project_id).order_by(Deployment.created_at.desc()).first()
+        if not dep:
+            return None
         return DeploymentService._deployment_to_dict(dep)
 
     @staticmethod
@@ -483,7 +502,7 @@ class DeploymentService:
                 repo = project.github_repo
                 run_id = dep.workflow_run_id
                 
-                # Check if timed out
+                # Check if timed out (no run_id)
                 if dep.started_at and dep.started_at < timeout_threshold and not run_id:
                     dep.status = "failed"
                     logs = json.loads(dep.logs_json or "{}")
@@ -499,6 +518,28 @@ class DeploymentService:
                     logger.info("Deployment %s marked as failed (timeout, no run_id)", dep.deployment_id)
                     continue
                 
+                # Check if timed out (has run_id but stuck)
+                if dep.started_at and dep.started_at < timeout_threshold and run_id:
+                    # Check if the run is still running
+                    run = DeploymentService._fetch_github_run(gh, owner, repo, run_id)
+                    if run:
+                        github_status = run.get("status")
+                        if github_status not in ("completed",):
+                            # Run is still running but deployment timed out
+                            dep.status = "failed"
+                            logs = json.loads(dep.logs_json or "{}")
+                            logs["error"] = f"Deployment timed out after {DEPLOY_TIMEOUT_MINUTES} minutes (run still {github_status})"
+                            dep.logs_json = json.dumps(logs)
+                            dep.completed_at = now()
+                            db.session.commit()
+                            detail["new_status"] = "failed"
+                            detail["reason"] = "timeout_with_run_id"
+                            results["failed_timeout"] += 1
+                            results["updated"] += 1
+                            results["details"].append(detail)
+                            logger.info("Deployment %s marked as failed (timeout with run_id)", dep.deployment_id)
+                            continue
+                    
                 if not run_id:
                     detail["reason"] = "no_run_id"
                     results["details"].append(detail)

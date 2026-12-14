@@ -5,8 +5,18 @@ export const getDeployments = async (params = {}) => {
   return res.data;
 };
 
-export const createDeployment = async ({ project_id, branch, commit_sha, environment }) => {
-  const res = await api.post('/deployments', { project_id, branch, commit_sha, environment });
+export const getLatestDeployment = async (projectId) => {
+  const res = await api.get('/deployments/latest', { params: { project_id: projectId } });
+  return res.data;
+};
+
+export const getDeployment = async (deploymentId) => {
+  const res = await api.get(`/deployments/${deploymentId}`);
+  return res.data;
+};
+
+export const createDeployment = async ({ project_id, branch, commit_sha, environment, demo_mode, force_failure }) => {
+  const res = await api.post('/deployments', { project_id, branch, commit_sha, environment, demo_mode, force_failure });
   return res.data;
 };
 
