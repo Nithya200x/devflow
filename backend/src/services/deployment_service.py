@@ -11,6 +11,8 @@ from utils.encryption import decrypt_token
 from services.github_auth import PATGitHubAuth
 from services.github_actions_service import GitHubActionsService
 from services.kubernetes_service import KubernetesService
+from orchestration.events.event_types import DeploymentFailed
+from orchestration.services.orchestration_service import get_orchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +129,8 @@ class DeploymentService:
             dep.status = "failed"
             dep.logs_json = json.dumps({"error": str(e)})
             db.session.commit()
+            # Emit DEPLOYMENT_FAILED orchestration event
+            DeploymentService._emit_deployment_failed(dep, str(e))
             logger.error("Failed to trigger workflow dispatch: %s", e)
             raise DeploymentServiceError(f"Failed to trigger deployment: {e}")
 
@@ -210,6 +214,8 @@ class DeploymentService:
         if force_failure:
             dep.status = "failed"
             logs["error"] = "Demo deployment failed intentionally at deploy stage"
+            # Emit DEPLOYMENT_FAILED orchestration event
+            DeploymentService._emit_deployment_failed(dep, logs["error"])
         else:
             dep.status = "success"
             dep.rollback_available = True
@@ -384,6 +390,49 @@ class DeploymentService:
         }
 
     @staticmethod
+    def _deployment_to_dict(d: Deployment) -> dict:
+        return {
+            "id": d.id,
+            "deployment_id": d.deployment_id,
+            "project_id": d.project_id,
+            "repository": d.repository,
+            "commit_sha": d.commit_sha,
+            "branch": d.branch,
+            "environment": d.environment,
+            "status": d.status,
+            "workflow_run_id": d.workflow_run_id,
+            "started_at": to_iso(d.started_at),
+            "completed_at": to_iso(d.completed_at),
+            "triggered_by": d.triggered_by,
+            "rollback_available": d.rollback_available,
+            "logs_json": d.logs_json,
+            "deployed_by": d.deployed_by,
+            "created_at": to_iso(d.created_at),
+        }
+
+    @staticmethod
+    def _emit_deployment_failed(dep: Deployment, reason: str):
+        """Emit a DEPLOYMENT_FAILED orchestration event."""
+        try:
+            orchestrator = get_orchestrator()
+            event = DeploymentFailed(
+                deployment_id=dep.deployment_id,
+                reason=reason,
+                metadata={
+                    "repository": dep.repository,
+                    "environment": dep.environment,
+                    "commit_sha": dep.commit_sha,
+                    "branch": dep.branch,
+                    "project_id": dep.project_id,
+                    "triggered_by": dep.triggered_by,
+                }
+            )
+            orchestrator.process_event(event)
+            logger.info("Emitted DEPLOYMENT_FAILED event for deployment %s", dep.deployment_id)
+        except Exception as e:
+            logger.warning("Failed to emit DEPLOYMENT_FAILED event for %s: %s", dep.deployment_id, e)
+
+    @staticmethod
     def _map_github_conclusion(conclusion: str) -> str:
         """Map GitHub Actions conclusion to deployment status."""
         if conclusion == "success":
@@ -510,6 +559,7 @@ class DeploymentService:
                     dep.logs_json = json.dumps(logs)
                     dep.completed_at = now()
                     db.session.commit()
+                    DeploymentService._emit_deployment_failed(dep, logs["error"])
                     detail["new_status"] = "failed"
                     detail["reason"] = "timeout_no_run_id"
                     results["failed_timeout"] += 1
@@ -532,6 +582,7 @@ class DeploymentService:
                             dep.logs_json = json.dumps(logs)
                             dep.completed_at = now()
                             db.session.commit()
+                            DeploymentService._emit_deployment_failed(dep, logs["error"])
                             detail["new_status"] = "failed"
                             detail["reason"] = "timeout_with_run_id"
                             results["failed_timeout"] += 1
