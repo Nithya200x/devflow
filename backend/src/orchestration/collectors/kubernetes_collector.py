@@ -14,6 +14,13 @@ class KubernetesEvidenceCollector(BaseEvidenceCollector):
         self._k8s.connect()
 
     def collect_evidence(self, context: Dict[str, Any]) -> Dict[str, Any]:
+        if not self._k8s.connected:
+            return {
+                "source": "kubernetes",
+                "status": "not_configured",
+                "message": "Kubernetes cluster not connected. Set KUBE_CONFIG_PATH environment variable to enable Kubernetes evidence collection.",
+            }
+
         pod_name = context.get("pod_name", "")
         namespace = context.get("namespace", "")
         deployment = context.get("deployment", "")

@@ -58,8 +58,35 @@ CHECKS = [
 
 
 def _check_service(name):
+    # Special handling for GitHub - requires auth token
+    if name == "github":
+        try:
+            from config.config import Config
+            if not Config.GITHUB_TOKEN:
+                return {
+                    "connected": False,
+                    "status": "not_configured",
+                    "detail": "GITHUB_TOKEN not configured. Set GITHUB_TOKEN environment variable to enable GitHub integration.",
+                    "latency_ms": 0,
+                }
+            from services.github_auth import PATGitHubAuth
+            from services.github_service import GitHubService
+            auth = PATGitHubAuth(token=Config.GITHUB_TOKEN)
+            svc = GitHubService(auth)
+            start = time.time()
+            result = svc.health_check()
+            elapsed = round((time.time() - start) * 1000, 2)
+            result["latency_ms"] = elapsed
+            if "status" not in result:
+                status_info = make_service_status(result.get("connected", False), name)
+                result["status"] = status_info.get("status", "unavailable")
+                result["detail"] = status_info.get("detail", "")
+                result["environment"] = status_info.get("environment", get_environment_display())
+            return result
+        except Exception as e:
+            return {"connected": False, "error": str(e), "latency_ms": 0}
+    
     svc_map = {
-        "github": ("services.github_service", "GitHubService"),
         "docker": ("services.docker_service", "DockerService"),
         "kubernetes": ("services.kubernetes_service", "KubernetesService"),
         "prometheus": ("services.prometheus_service", "PrometheusService"),

@@ -9,7 +9,7 @@ from models import Deployment, ConnectedProject, User
 from utils.time import now, to_iso
 from utils.encryption import decrypt_token
 from services.github_auth import PATGitHubAuth
-from services.github_actions_service import GitHubActionsService
+from services.github_actions_service import GitHubActionsService, _format_run
 from services.kubernetes_service import KubernetesService
 from orchestration.events.event_types import DeploymentFailed
 from orchestration.services.orchestration_service import get_orchestrator
@@ -448,6 +448,9 @@ class DeploymentService:
         """Fetch a single workflow run by ID."""
         try:
             data = gh._get(f"/repos/{owner}/{repo}/actions/runs/{run_id}")
+            # If data is empty or doesn't have an id, treat as not found
+            if not data or not data.get("id"):
+                return {}
             return _format_run(data)
         except Exception as e:
             logger.warning("Failed to fetch run %s for %s/%s: %s", run_id, owner, repo, e)
@@ -535,6 +538,10 @@ class DeploymentService:
         gh = GitHubActionsService(auth)
         
         timeout_threshold = now() - timedelta(minutes=DEPLOY_TIMEOUT_MINUTES)
+        # Ensure timeout_threshold is timezone-aware for comparison
+        from datetime import timezone
+        if timeout_threshold.tzinfo is None:
+            timeout_threshold = timeout_threshold.replace(tzinfo=timezone.utc)
         
         for dep in stale_deployments:
             results["checked"] += 1
@@ -551,8 +558,13 @@ class DeploymentService:
                 repo = project.github_repo
                 run_id = dep.workflow_run_id
                 
+                # Normalize started_at for comparison
+                started_at = dep.started_at
+                if started_at and started_at.tzinfo is None:
+                    started_at = started_at.replace(tzinfo=timezone.utc)
+                
                 # Check if timed out (no run_id)
-                if dep.started_at and dep.started_at < timeout_threshold and not run_id:
+                if started_at and started_at < timeout_threshold and not run_id:
                     dep.status = "failed"
                     logs = json.loads(dep.logs_json or "{}")
                     logs["error"] = f"Deployment timed out after {DEPLOY_TIMEOUT_MINUTES} minutes with no workflow run ID"
@@ -569,7 +581,7 @@ class DeploymentService:
                     continue
                 
                 # Check if timed out (has run_id but stuck)
-                if dep.started_at and dep.started_at < timeout_threshold and run_id:
+                if started_at and started_at < timeout_threshold and run_id:
                     # Check if the run is still running
                     run = DeploymentService._fetch_github_run(gh, owner, repo, run_id)
                     if run:
@@ -599,9 +611,20 @@ class DeploymentService:
                 # Poll GitHub for the run status
                 run = DeploymentService._fetch_github_run(gh, owner, repo, run_id)
                 if not run:
-                    detail["error"] = "Failed to fetch run from GitHub"
+                    # Run not found on GitHub - mark deployment as failed
+                    dep.status = "failed"
+                    logs = json.loads(dep.logs_json or "{}")
+                    logs["error"] = f"Deployment run {run_id} not found on GitHub"
+                    dep.logs_json = json.dumps(logs)
+                    dep.completed_at = now()
+                    db.session.commit()
+                    DeploymentService._emit_deployment_failed(dep, logs["error"])
+                    detail["new_status"] = "failed"
+                    detail["reason"] = "run_not_found"
                     results["failed_poll"] += 1
+                    results["updated"] += 1
                     results["details"].append(detail)
+                    logger.info("Deployment %s marked as failed (run not found: %s)", dep.deployment_id, run_id)
                     continue
                 
                 conclusion = run.get("conclusion")

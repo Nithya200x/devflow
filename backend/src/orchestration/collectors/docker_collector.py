@@ -14,6 +14,13 @@ class DockerEvidenceCollector(BaseEvidenceCollector):
         self._docker.connect()
 
     def collect_evidence(self, context: Dict[str, Any]) -> Dict[str, Any]:
+        if not self._docker.connected:
+            return {
+                "source": "docker",
+                "status": "not_configured",
+                "message": "Docker daemon not connected. Set DOCKER_HOST environment variable to enable Docker evidence collection.",
+            }
+
         container_id = context.get("container_id", "")
         image = context.get("docker_image", "")
 

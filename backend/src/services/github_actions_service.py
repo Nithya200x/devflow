@@ -108,7 +108,7 @@ class GitHubActionsService:
             Formatted run dict or empty dict if not found
         """
         import time
-        from datetime import datetime
+        from datetime import datetime, timezone
         
         dispatch_time = datetime.utcnow() if since is None else datetime.fromisoformat(since.replace('Z', '+00:00'))
         
@@ -129,7 +129,7 @@ class GitHubActionsService:
                     run_started = run.get("run_started_at") or run.get("created_at", "")
                     if run_started:
                         try:
-                            run_time = datetime.strptime(run_started, "%Y-%m-%dT%H:%M:%SZ")
+                            run_time = datetime.strptime(run_started, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
                             if run_time < dispatch_time:
                                 continue
                         except Exception:

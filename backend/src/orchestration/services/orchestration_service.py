@@ -33,6 +33,12 @@ def get_orchestrator():
     return _singleton
 
 
+def reset_orchestrator():
+    """Reset the orchestrator singleton for testing."""
+    global _singleton
+    _singleton = None
+
+
 class OrchestrationService:
     def __init__(self):
         if getattr(self, '_initialized', False):
@@ -98,6 +104,13 @@ class OrchestrationService:
 
         project_id = event.metadata.get("project_id")
 
+        # For deployment failures, use category "deployment" and a short title
+        if event.event_type == EventType.DEPLOYMENT_FAILED:
+            category = "deployment"
+            summary = f"Deployment failed: {context.repository} ({context.namespace})"
+        else:
+            category = event.source
+
         incident = self.incident_service.create_incident(
             summary=summary,
             severity=severity,
@@ -107,7 +120,7 @@ class OrchestrationService:
             commit_sha=context.commit_sha,
             build_number=context.build_number,
             deployment_id=context.deployment,
-            category=event.source,
+            category=category,
             description=description,
             project_id=project_id,
         )
@@ -182,6 +195,15 @@ class OrchestrationService:
             context.to_dict()
         )
         for source, data in all_evidence.items():
+            # Only include collectors that returned actual data (not errors, not empty, not unconfigured)
+            if isinstance(data, dict):
+                if data.get("error") or data.get("status") == "not_configured":
+                    continue
+                # Check if data has meaningful content
+                if not any(v for v in data.values() if v not in (None, "", [], {})):
+                    continue
+            elif not data:
+                continue
             ev = Evidence(
                 evidence_id=f"EVID-{source}-{event.timestamp.strftime('%H%M%S')}",
                 source=source,

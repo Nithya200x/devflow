@@ -3,4 +3,4 @@
 - [x] 2. Make reconcile also time out deployments WITH a run id that are stuck beyond DEPLOY_TIMEOUT_MINUTES. Add tests for: success run, failed run, cancelled, timed out, no run id. Show that #16c82ec69cb2 resolves.
 - [x] 3. Item 5: Repo Overview "Deployment Info" and the Pipeline tab show the latest deployment for that repo (status, env, commit, time, logs link, SIMULATED badge if demo). Replace the "No deployment detected yet" state only when there really is none.
 - [x] 4. Item 6: a failed deployment (real or demo) emits DEPLOYMENT_FAILED to the orchestration engine with repo, env and commit, creating an incident plus AI RCA. Add a test.
-- [ ] 5. Item 7: run it live and paste real output: create a demo deploy (success), then a forced failure; show the status transitions, logs, the created incident id, and the RCA summary text and category.
+- [x] 5. Item 7: run it live and paste real output: create a demo deploy (success), then a forced failure; show the status transitions, logs, the created incident id, and the RCA summary text and category.

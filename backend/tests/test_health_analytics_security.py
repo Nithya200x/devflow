@@ -142,3 +142,16 @@ def test_strict_jwt_secret_refuses_default_in_production(monkeypatch):
     monkeypatch.setattr(Config, "JWT_SECRET_KEY", "devflow-super-secret-key-change-in-prod")
     with pytest.raises(RuntimeError):
         _enforce_strict_jwt_secret(testing=False)
+
+
+def test_diagnostics_github_check_not_configured():
+    """Test that GitHub diagnostics check returns not_configured when no token."""
+    from routes.diagnostics import _check_service
+    from app import create_app
+    
+    app = create_app(testing=True)
+    with app.app_context():
+        result = _check_service('github')
+        assert result["connected"] is False
+        assert result["status"] == "not_configured"
+        assert "GITHUB_TOKEN not configured" in result["detail"]

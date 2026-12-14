@@ -156,3 +156,55 @@ def test_ai_service_falls_back_to_heuristic_when_no_provider():
         res = svc.analyze_incident(inc, [])
         assert res["root_cause"]
         assert "suggested_fixes" in res
+
+
+def test_evidence_filtering_excludes_unconfigured_collectors():
+    """Test that evidence collection excludes unconfigured collectors (docker, kubernetes, github)."""
+    from orchestration.collectors.registry import CollectorRegistry
+    from orchestration.collectors.docker_collector import DockerEvidenceCollector
+    from orchestration.collectors.kubernetes_collector import KubernetesEvidenceCollector
+    from orchestration.collectors.github_collector import GitHubEvidenceCollector
+    from orchestration.collectors.prometheus_collector import PrometheusEvidenceCollector
+    from orchestration.collectors.grafana_collector import GrafanaEvidenceCollector
+    
+    # Create a registry with all collectors
+    registry = CollectorRegistry()
+    
+    # Docker and Kubernetes are not connected on this machine
+    docker_collector = DockerEvidenceCollector()
+    k8s_collector = KubernetesEvidenceCollector()
+    
+    # GitHub is not configured (no GITHUB_TOKEN)
+    github_collector = GitHubEvidenceCollector()
+    
+    # Prometheus and Grafana are configured
+    prom_collector = PrometheusEvidenceCollector()
+    grafana_collector = GrafanaEvidenceCollector()
+    
+    registry.register("docker", docker_collector)
+    registry.register("kubernetes", k8s_collector)
+    registry.register("github", github_collector)
+    registry.register("prometheus", prom_collector)
+    registry.register("grafana", grafana_collector)
+    
+    # Collect evidence
+    context = {
+        "repository": "test/repo",
+        "branch": "main",
+        "commit_sha": "abc123",
+        "namespace": "default",
+        "deployment": "test-dep",
+    }
+    
+    results = registry.collect_all_evidence(context)
+    
+    # Check that docker, kubernetes, github return not_configured status
+    assert results["docker"].get("status") == "not_configured"
+    assert results["kubernetes"].get("status") == "not_configured"
+    assert results["github"].get("status") == "not_configured"
+    
+    # Check that prometheus and grafana return actual data
+    assert results["prometheus"].get("source") == "prometheus"
+    assert "metrics" in results["prometheus"]
+    assert results["grafana"].get("source") == "grafana"
+    assert "dashboards" in results["grafana"]

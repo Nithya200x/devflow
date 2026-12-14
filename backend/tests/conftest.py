@@ -1,5 +1,6 @@
 import os
 import sys
+import pytest
 from pathlib import Path
 
 # Pin deterministic test environment BEFORE any test module imports app/config.
@@ -20,4 +21,13 @@ if str(SRC_PATH) not in sys.path:
 import importlib.util
 if importlib.util.find_spec("flask_limiter") is None:
     raise RuntimeError("Activate backend\\.venv and run pip install -r requirements.txt")
+
+
+@pytest.fixture(autouse=True)
+def reset_orchestrator_singleton():
+    """Reset the orchestrator singleton before each test to avoid state leakage."""
+    from orchestration.services.orchestration_service import reset_orchestrator
+    reset_orchestrator()
+    yield
+    reset_orchestrator()
 

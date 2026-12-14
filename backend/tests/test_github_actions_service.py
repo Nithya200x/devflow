@@ -306,3 +306,241 @@ class TestTriggerWorkflowDispatch:
         with patch("services.github_actions_service.requests.post", return_value=mock_resp):
             with pytest.raises(ValueError, match="GitHub rejected workflow inputs"):
                 service.trigger_workflow_dispatch("owner", "repo", inputs={"environment": "dev", "commit_sha": ""})
+
+
+class TestFindWorkflowRunByDispatch:
+    def test_finds_matching_run_by_ref_and_sha(self, service):
+        """Test finding a run matching dispatch criteria (ref, sha, time)."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        mock_run = {
+            **MOCK_RUN_RAW,
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "run_started_at": "2025-01-01T00:00:10Z",
+        }
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"workflow_runs": [mock_run]}
+        
+        with patch("services.github_actions_service.requests.get", return_value=mock_resp):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=1, retry_interval=0,
+            )
+        
+        assert run["id"] == 12345
+        assert run["head_branch"] == "main"
+        assert run["head_sha"] == "abc123"
+
+    def test_ignores_run_before_dispatch_time(self, service):
+        """Test that runs created before dispatch time are ignored."""
+        dispatch_time = "2025-01-01T00:00:10Z"
+        mock_run = {
+            **MOCK_RUN_RAW,
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "run_started_at": "2025-01-01T00:00:00Z",
+        }
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"workflow_runs": [mock_run]}
+        
+        with patch("services.github_actions_service.requests.get", return_value=mock_resp):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=1, retry_interval=0,
+            )
+        
+        assert run == {}
+
+    def test_ignores_run_with_different_ref(self, service):
+        """Test that runs with different head_branch are ignored."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        mock_run = {
+            **MOCK_RUN_RAW,
+            "head_branch": "feature-branch",
+            "head_sha": "abc123",
+            "run_started_at": "2025-01-01T00:00:10Z",
+        }
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"workflow_runs": [mock_run]}
+        
+        with patch("services.github_actions_service.requests.get", return_value=mock_resp):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=1, retry_interval=0,
+            )
+        
+        assert run == {}
+
+    def test_ignores_run_with_different_sha(self, service):
+        """Test that runs with different head_sha are ignored."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        mock_run = {
+            **MOCK_RUN_RAW,
+            "head_branch": "main",
+            "head_sha": "different_sha",
+            "run_started_at": "2025-01-01T00:00:10Z",
+        }
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"workflow_runs": [mock_run]}
+        
+        with patch("services.github_actions_service.requests.get", return_value=mock_resp):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=1, retry_interval=0,
+            )
+        
+        assert run == {}
+
+    def test_returns_first_matching_run(self, service):
+        """Test that the first matching run is returned when multiple exist."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        mock_run1 = {
+            **MOCK_RUN_RAW,
+            "id": 11111,
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "run_started_at": "2025-01-01T00:00:10Z",
+        }
+        mock_run2 = {
+            **MOCK_RUN_RAW,
+            "id": 22222,
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "run_started_at": "2025-01-01T00:00:20Z",
+        }
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"workflow_runs": [mock_run1, mock_run2]}
+        
+        with patch("services.github_actions_service.requests.get", return_value=mock_resp):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=1, retry_interval=0,
+            )
+        
+        assert run["id"] == 11111
+
+    def test_retries_on_empty_response(self, service):
+        """Test that the function retries when no matching run is found initially."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        
+        mock_resp_empty = MagicMock()
+        mock_resp_empty.status_code = 200
+        mock_resp_empty.json.return_value = {"workflow_runs": []}
+        
+        mock_run = {
+            **MOCK_RUN_RAW,
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "run_started_at": "2025-01-01T00:00:10Z",
+        }
+        mock_resp_found = MagicMock()
+        mock_resp_found.status_code = 200
+        mock_resp_found.json.return_value = {"workflow_runs": [mock_run]}
+        
+        with patch("services.github_actions_service.requests.get", side_effect=[mock_resp_empty, mock_resp_found]):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=3, retry_interval=0,
+            )
+        
+        assert run["id"] == 12345
+
+    def test_returns_empty_after_max_retries(self, service):
+        """Test that empty dict is returned after max retries exceeded."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"workflow_runs": []}
+        
+        with patch("services.github_actions_service.requests.get", return_value=mock_resp):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=2, retry_interval=0,
+            )
+        
+        assert run == {}
+
+    def test_works_without_sha_filter(self, service):
+        """Test finding run without sha filter (only ref and time)."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        mock_run = {
+            **MOCK_RUN_RAW,
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "run_started_at": "2025-01-01T00:00:10Z",
+        }
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"workflow_runs": [mock_run]}
+        
+        with patch("services.github_actions_service.requests.get", return_value=mock_resp):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha=None, since=dispatch_time,
+                max_retries=1, retry_interval=0,
+            )
+        
+        assert run["id"] == 12345
+        assert run["head_sha"] == "abc123"
+
+    def test_handles_created_at_fallback(self, service):
+        """Test that created_at is used when run_started_at is missing."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        mock_run = {
+            **MOCK_RUN_RAW,
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "run_started_at": None,
+            "created_at": "2025-01-01T00:00:10Z",
+        }
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"workflow_runs": [mock_run]}
+        
+        with patch("services.github_actions_service.requests.get", return_value=mock_resp):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=1, retry_interval=0,
+            )
+        
+        assert run["id"] == 12345
+
+    def test_handles_api_error_gracefully(self, service):
+        """Test that API errors are handled and retries continue."""
+        dispatch_time = "2025-01-01T00:00:00Z"
+        
+        mock_resp_error = MagicMock()
+        mock_resp_error.status_code = 500
+        mock_resp_error.raise_for_status.side_effect = Exception("Server Error")
+        
+        mock_run = {
+            **MOCK_RUN_RAW,
+            "head_branch": "main",
+            "head_sha": "abc123",
+            "run_started_at": "2025-01-01T00:00:10Z",
+        }
+        mock_resp_ok = MagicMock()
+        mock_resp_ok.status_code = 200
+        mock_resp_ok.json.return_value = {"workflow_runs": [mock_run]}
+        
+        with patch("services.github_actions_service.requests.get", side_effect=[mock_resp_error, mock_resp_ok]):
+            run = service.find_workflow_run_by_dispatch(
+                owner="owner", repo="repo", workflow_id="deploy.yml",
+                ref="main", sha="abc123", since=dispatch_time,
+                max_retries=3, retry_interval=0,
+            )
+        
+        assert run["id"] == 12345
