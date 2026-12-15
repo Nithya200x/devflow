@@ -1,10 +1,8 @@
 import logging
 from typing import Any, Dict, List
 
-from config.config import Config
 from orchestration.collectors.base_collector import BaseEvidenceCollector
-from services.github_auth import PATGitHubAuth
-from services.github_service import GitHubService
+from services.github_status import get_github_service
 
 logger = logging.getLogger(__name__)
 
@@ -12,14 +10,13 @@ logger = logging.getLogger(__name__)
 class GitHubEvidenceCollector(BaseEvidenceCollector):
     def __init__(self):
         super().__init__(source_name="github")
-        self._service = None
-        token = Config.GITHUB_TOKEN
-        if token:
-            try:
-                auth = PATGitHubAuth(token=token)
-                self._service = GitHubService(auth)
-            except Exception as e:
-                logger.warning(f"Failed to initialize GitHub service: {e}")
+
+    def _get_service(self, context: Dict[str, Any] = None) -> Any:
+        """Get GitHub service using shared function (user PAT first, then env token)."""
+        username = None
+        if context:
+            username = context.get("username") or context.get("github_username")
+        return get_github_service(username)
 
     def _parse_repo(self, context: Dict[str, Any]) -> tuple:
         repository = context.get("repository", "")
@@ -29,11 +26,12 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
         return parts[0], parts[1]
 
     def collect_evidence(self, context: Dict[str, Any]) -> Dict[str, Any]:
-        if not self._service:
+        svc = self._get_service(context)
+        if not svc:
             return {
                 "source": "github",
                 "status": "not_configured",
-                "message": "GITHUB_TOKEN not configured. Set GITHUB_TOKEN environment variable to enable GitHub evidence collection.",
+                "message": "GitHub not configured. Connect your GitHub account in Settings or set GITHUB_TOKEN environment variable.",
             }
 
         owner, repo = self._parse_repo(context)
@@ -60,14 +58,14 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
         }
 
         try:
-            evidence["repo_info"] = self._service.get_repo(owner, repo)
+            evidence["repo_info"] = svc.get_repo(owner, repo)
         except Exception as e:
             logger.warning("Failed to get repo info for %s/%s: %s", owner, repo, e)
 
         branch = context.get("branch", "")
         if branch:
             try:
-                evidence["branch_info"] = self._service.get_branch(
+                evidence["branch_info"] = svc.get_branch(
                     owner, repo, branch
                 )
             except Exception as e:
@@ -77,28 +75,28 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
 
         try:
             sha = context.get("commit_sha") or branch
-            evidence["recent_commits"] = self._service.get_commits(
+            evidence["recent_commits"] = svc.get_commits(
                 owner, repo, per_page=10, sha=sha or None
             )
         except Exception as e:
             logger.warning("Failed to get commits for %s/%s: %s", owner, repo, e)
 
         try:
-            evidence["pull_requests"] = self._service.get_pull_requests(
+            evidence["pull_requests"] = svc.get_pull_requests(
                 owner, repo, state="open", per_page=10
             )
         except Exception as e:
             logger.warning("Failed to get PRs for %s/%s: %s", owner, repo, e)
 
         try:
-            evidence["latest_release"] = self._service.get_latest_release(
+            evidence["latest_release"] = svc.get_latest_release(
                 owner, repo
             )
         except Exception as e:
             logger.warning("Failed to get latest release for %s/%s: %s", owner, repo, e)
 
         try:
-            evidence["contributors"] = self._service.get_contributors(
+            evidence["contributors"] = svc.get_contributors(
                 owner, repo, per_page=10
             )
         except Exception as e:
@@ -107,20 +105,21 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
             )
 
         try:
-            evidence["languages"] = self._service.get_languages(owner, repo)
+            evidence["languages"] = svc.get_languages(owner, repo)
         except Exception as e:
             logger.warning("Failed to get languages for %s/%s: %s", owner, repo, e)
 
         try:
-            evidence["topics"] = self._service.get_topics(owner, repo)
+            evidence["topics"] = svc.get_topics(owner, repo)
         except Exception as e:
             logger.warning("Failed to get topics for %s/%s: %s", owner, repo, e)
 
         return evidence
 
     def collect_logs(self, context: Dict[str, Any]) -> List[str]:
-        if not self._service:
-            return ["GitHub: GITHUB_TOKEN not configured"]
+        svc = self._get_service(context)
+        if not svc:
+            return ["GitHub: Not configured (connect account or set GITHUB_TOKEN)"]
 
         owner, repo = self._parse_repo(context)
         if not owner or not repo:
@@ -128,7 +127,7 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
 
         try:
             sha = context.get("commit_sha") or context.get("branch")
-            commits = self._service.get_commits(
+            commits = svc.get_commits(
                 owner, repo, per_page=20, sha=sha or None
             )
             logs = []
@@ -144,7 +143,8 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
             return [f"GitHub: Error collecting logs - {e}"]
 
     def collect_metadata(self, context: Dict[str, Any]) -> Dict[str, Any]:
-        if not self._service:
+        svc = self._get_service(context)
+        if not svc:
             return {
                 "repository": context.get("repository", ""),
                 "branch": context.get("branch", ""),
@@ -162,7 +162,7 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
 
         if owner and repo:
             try:
-                repo_data = self._service.get_repo(owner, repo)
+                repo_data = svc.get_repo(owner, repo)
                 metadata["description"] = repo_data.get("description", "")
                 metadata["private"] = repo_data.get("private", False)
                 metadata["default_branch"] = repo_data.get("default_branch", "")
@@ -173,7 +173,7 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
             branch = context.get("branch", "")
             if branch:
                 try:
-                    branch_data = self._service.get_branch(owner, repo, branch)
+                    branch_data = svc.get_branch(owner, repo, branch)
                     metadata["branch_protected"] = branch_data.get("protected", False)
                 except Exception as e:
                     logger.warning("Failed to get branch metadata: %s", e)
@@ -181,7 +181,7 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
             commit_sha = context.get("commit_sha", "")
             if commit_sha:
                 try:
-                    commits = self._service.get_commits(
+                    commits = svc.get_commits(
                         owner, repo, per_page=1, sha=commit_sha
                     )
                     if commits:
@@ -207,7 +207,8 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
         return metadata
 
     def collect_metrics(self, context: Dict[str, Any]) -> Dict[str, Any]:
-        if not self._service:
+        svc = self._get_service(context)
+        if not svc:
             return {
                 "source": "github",
                 "configured": False,
@@ -229,7 +230,7 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
 
         if owner and repo:
             try:
-                repo_data = self._service.get_repo(owner, repo)
+                repo_data = svc.get_repo(owner, repo)
                 metrics["open_issues"] = repo_data.get("open_issues_count", 0)
                 metrics["stars"] = repo_data.get("stargazers_count", 0)
                 metrics["forks"] = repo_data.get("forks_count", 0)
@@ -238,7 +239,7 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
                 logger.warning("Failed to get repo metrics: %s", e)
 
             try:
-                prs = self._service.get_pull_requests(
+                prs = svc.get_pull_requests(
                     owner, repo, state="open", per_page=1
                 )
                 metrics["open_pull_requests"] = len(prs)
@@ -246,7 +247,7 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
                 logger.warning("Failed to get PR metrics: %s", e)
 
             try:
-                contributors = self._service.get_contributors(
+                contributors = svc.get_contributors(
                     owner, repo, per_page=1
                 )
                 metrics["contributor_count"] = len(contributors)
@@ -254,12 +255,12 @@ class GitHubEvidenceCollector(BaseEvidenceCollector):
                 logger.warning("Failed to get contributor metrics: %s", e)
 
             try:
-                metrics["languages"] = self._service.get_languages(owner, repo)
+                metrics["languages"] = svc.get_languages(owner, repo)
             except Exception as e:
                 logger.warning("Failed to get language metrics: %s", e)
 
             try:
-                release = self._service.get_latest_release(owner, repo)
+                release = svc.get_latest_release(owner, repo)
                 if release:
                     metrics["latest_release_tag"] = release.get("tag_name", "")
             except Exception as e:

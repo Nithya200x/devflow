@@ -2,12 +2,13 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import text
 
 from extensions import db
 from models import Deployment, Incident
 from services.prometheus_service import prometheus_service
+from services.github_status import check_github_status
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,21 @@ def dashboard():
         ks = KubernetesService()
         h = ks.health_check()
         health["kubernetes"] = h.get("connected", False)
+    except Exception:
+        pass
+    # Prometheus: use health_check from service
+    try:
+        from services.prometheus_service import PrometheusService
+        ps = PrometheusService()
+        h = ps.health_check()
+        health["prometheus"] = h.get("connected", False)
+    except Exception:
+        pass
+    # GitHub: use shared function (user PAT first, then env token)
+    try:
+        username = get_jwt_identity()
+        gh_status = check_github_status(username)
+        health["github"] = gh_status.get("connected", False)
     except Exception:
         pass
     health_score = round(sum(1 for v in health.values() if v) / len(health) * 100, 0) if health else 0

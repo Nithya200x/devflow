@@ -103,6 +103,7 @@ def create_app(testing=False):
     app.config['AI_MAX_CONCURRENT_REQUESTS'] = Config.AI_MAX_CONCURRENT_REQUESTS
     app.config['AI_RATE_LIMIT_BACKOFF'] = Config.AI_RATE_LIMIT_BACKOFF
     app.config['AI_ANALYSIS_CACHE'] = Config.AI_ANALYSIS_CACHE
+    app.config['TOKEN_ENCRYPTION_KEY'] = Config.TOKEN_ENCRYPTION_KEY
 
     frontend_url = Config.FRONTEND_URL
     if frontend_url:

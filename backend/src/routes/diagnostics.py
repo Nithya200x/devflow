@@ -1,8 +1,9 @@
 import logging
 import time
 from flask import Blueprint, jsonify
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.environment import make_service_status, get_environment_display
+from services.github_status import check_github_status
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ CHECKS = [
     {
         "name": "GitHub",
         "key": "github",
-        "check": lambda: _check_service("github"),
+        "check": lambda: _check_github(),
     },
     {
         "name": "Docker",
@@ -57,34 +58,41 @@ CHECKS = [
 ]
 
 
+def _check_github():
+    """Check GitHub status using shared function (user PAT first, then env token)."""
+    try:
+        username = get_jwt_identity()
+    except Exception:
+        username = None
+    return check_github_status(username)
+
+
 def _check_service(name):
-    # Special handling for GitHub - requires auth token
-    if name == "github":
-        try:
-            from config.config import Config
-            if not Config.GITHUB_TOKEN:
-                return {
-                    "connected": False,
-                    "status": "not_configured",
-                    "detail": "GITHUB_TOKEN not configured. Set GITHUB_TOKEN environment variable to enable GitHub integration.",
-                    "latency_ms": 0,
-                }
-            from services.github_auth import PATGitHubAuth
-            from services.github_service import GitHubService
-            auth = PATGitHubAuth(token=Config.GITHUB_TOKEN)
-            svc = GitHubService(auth)
-            start = time.time()
-            result = svc.health_check()
-            elapsed = round((time.time() - start) * 1000, 2)
-            result["latency_ms"] = elapsed
-            if "status" not in result:
-                status_info = make_service_status(result.get("connected", False), name)
-                result["status"] = status_info.get("status", "unavailable")
-                result["detail"] = status_info.get("detail", "")
-                result["environment"] = status_info.get("environment", get_environment_display())
-            return result
-        except Exception as e:
-            return {"connected": False, "error": str(e), "latency_ms": 0}
+    svc_map = {
+        "docker": ("services.docker_service", "DockerService"),
+        "kubernetes": ("services.kubernetes_service", "KubernetesService"),
+        "prometheus": ("services.prometheus_service", "PrometheusService"),
+        "grafana": ("services.grafana_service", "GrafanaService"),
+        "alertmanager": ("services.alertmanager_service", "AlertmanagerService"),
+    }
+    try:
+        mod_path, cls_name = svc_map[name]
+        import importlib
+        mod = importlib.import_module(mod_path)
+        svc_cls = getattr(mod, cls_name)
+        svc = svc_cls()
+        start = time.time()
+        result = svc.health_check()
+        elapsed = round((time.time() - start) * 1000, 2)
+        result["latency_ms"] = elapsed
+        if "status" not in result:
+            status_info = make_service_status(result.get("connected", False), name)
+            result["status"] = status_info.get("status", "unavailable")
+            result["detail"] = status_info.get("detail", "")
+            result["environment"] = status_info.get("environment", get_environment_display())
+        return result
+    except Exception as e:
+        return {"connected": False, "error": str(e), "latency_ms": 0}
     
     svc_map = {
         "docker": ("services.docker_service", "DockerService"),

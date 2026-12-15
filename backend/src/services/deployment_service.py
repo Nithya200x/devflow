@@ -2,7 +2,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from extensions import db
 from models import Deployment, ConnectedProject, User
@@ -178,7 +178,6 @@ class DeploymentService:
         ]
 
         logs = {"mode": "demo", "steps": []}
-        start_time = now()
         
         for step_key, step_name, duration in steps:
             step_start = now()

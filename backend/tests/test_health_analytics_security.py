@@ -146,12 +146,13 @@ def test_strict_jwt_secret_refuses_default_in_production(monkeypatch):
 
 def test_diagnostics_github_check_not_configured():
     """Test that GitHub diagnostics check returns not_configured when no token."""
-    from routes.diagnostics import _check_service
+    from routes.diagnostics import _check_github
     from app import create_app
     
     app = create_app(testing=True)
-    with app.app_context():
-        result = _check_service('github')
-        assert result["connected"] is False
-        assert result["status"] == "not_configured"
-        assert "GITHUB_TOKEN not configured" in result["detail"]
+    with app.test_request_context("/"):
+        with app.app_context():
+            result = _check_github()
+            assert result["connected"] is False
+            assert result["status"] == "not_configured"
+            assert "not configured" in result["detail"].lower()
