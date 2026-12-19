@@ -13,7 +13,6 @@ const RepositoryCommandCenter = lazy(() => import('./pages/RepositoryCommandCent
 const Incidents = lazy(() => import('./pages/Incidents'));
 const AIAnalysis = lazy(() => import('./pages/AIAnalysis'));
 const Observability = lazy(() => import('./pages/Observability'));
-const Infrastructure = lazy(() => import('./pages/Infrastructure'));
 const AnalyticsDashboard = lazy(() => import('./pages/Analytics'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Diagnostics = lazy(() => import('./pages/Diagnostics'));
@@ -33,15 +32,13 @@ function App() {
               <Route path="/repositories/:id" element={<AppLayout><RepositoryCommandCenter /></AppLayout>} />
               <Route path="/deployments" element={<AppLayout><Deployments /></AppLayout>} />
               <Route path="/incidents" element={<AppLayout><Incidents /></AppLayout>} />
+              <Route path="/incidents/:incidentId" element={<AppLayout><Incidents /></AppLayout>} />
               <Route path="/ai-analysis" element={<AppLayout><AIAnalysis /></AppLayout>} />
               <Route path="/observability" element={<AppLayout><Observability /></AppLayout>} />
               <Route path="/observability/metrics" element={<Navigate to="/observability?tab=metrics" replace />} />
               <Route path="/observability/live" element={<Navigate to="/observability?tab=live" replace />} />
               <Route path="/observability/dashboards" element={<Navigate to="/observability?tab=dashboards" replace />} />
               <Route path="/observability/alerts" element={<Navigate to="/observability?tab=alerts" replace />} />
-              <Route path="/infrastructure" element={<AppLayout><Infrastructure /></AppLayout>} />
-              <Route path="/infrastructure/kubernetes" element={<Navigate to="/infrastructure?tab=kubernetes" replace />} />
-              <Route path="/infrastructure/docker" element={<Navigate to="/infrastructure?tab=docker" replace />} />
               <Route path="/analytics" element={<AppLayout><AnalyticsDashboard /></AppLayout>} />
               <Route path="/notifications" element={<AppLayout><Notifications /></AppLayout>} />
               <Route path="/diagnostics" element={<AppLayout><Diagnostics /></AppLayout>} />
@@ -66,9 +63,12 @@ function App() {
               <Route path="/monitoring/dashboards" element={<Navigate to="/observability?tab=dashboards" replace />} />
               <Route path="/monitoring/alerts" element={<Navigate to="/observability?tab=alerts" replace />} />
               <Route path="/monitoring/live" element={<Navigate to="/observability?tab=live" replace />} />
-              <Route path="/clusters" element={<Navigate to="/infrastructure?tab=kubernetes" replace />} />
+              <Route path="/clusters" element={<Navigate to="/repositories" replace />} />
               <Route path="/activity" element={<Navigate to="/analytics?tab=activity" replace />} />
               <Route path="/github" element={<Navigate to="/repositories" replace />} />
+              {/* Infrastructure redirects - removed Infrastructure page, redirect to Repositories */}
+              <Route path="/infrastructure" element={<Navigate to="/repositories" replace />} />
+              <Route path="/infrastructure/*" element={<Navigate to="/repositories" replace />} />
               <Route path="*" element={<AppLayout><NotFound /></AppLayout>} />
             </Routes>
           </Suspense>

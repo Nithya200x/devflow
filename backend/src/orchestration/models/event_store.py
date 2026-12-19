@@ -84,6 +84,7 @@ class AIAnalysisStore(db.Model):
     incident_id = db.Column(db.String(50), nullable=False, index=True)
     summary = db.Column(db.Text, default="")
     root_cause = db.Column(db.String(255), default="")
+    category = db.Column(db.String(50), default="Unclassified")
     confidence = db.Column(db.Float, default=0.0)
     severity = db.Column(db.String(20), default="")
     affected_components_json = db.Column(db.Text, default="[]")
@@ -106,6 +107,7 @@ class AIAnalysisStore(db.Model):
             "incident_id": self.incident_id,
             "summary": self.summary,
             "root_cause": self.root_cause,
+            "category": self.category or "Unclassified",
             "confidence": self.confidence,
             "severity": self.severity,
             "affected_components": json.loads(self.affected_components_json) if self.affected_components_json else [],

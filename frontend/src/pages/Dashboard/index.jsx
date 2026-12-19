@@ -121,10 +121,10 @@ export default function Dashboard() {
       </div>
 
       <div className="stat-grid stagger-children">
-        <div className="glass-panel stat-card card-hover" onClick={() => navigate('/github/repos')}>
+        <div className="glass-panel stat-card card-hover" onClick={() => navigate('/repositories')}>
           <div className="stat-icon-wrap blue"><FiGitBranch size={22} /></div>
           <div className="stat-body">
-            <h3>Active Projects</h3>
+            <h3 title="Repositories you have connected to DevFlow">Connected repositories</h3>
             <p>{connectedRepos}</p>
             {connectedRepos > 0 && <div className="stat-trend up"><FiActivity size={12} /> Operational</div>}
           </div>
@@ -212,7 +212,7 @@ export default function Dashboard() {
               </div>
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)' }}>{connectedRepos}</div>
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Projects</div>
+                <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Repositories</div>
               </div>
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: '1.5rem', fontWeight: 700, color: '#a855f7' }}>{aiFixes}</div>
@@ -282,9 +282,9 @@ export default function Dashboard() {
           <div className="flex-between" style={{ marginBottom: '1rem' }}>
             <div className="card-header" style={{ margin: 0 }}>
               <FiBox size={16} />
-              <h3>Connected Projects</h3>
+              <h3>Connected Repositories</h3>
             </div>
-            <button className="btn btn-ghost btn-sm" onClick={() => navigate('/github/repos')}>
+            <button className="btn btn-ghost btn-sm" onClick={() => navigate('/repositories')}>
               View All
             </button>
           </div>

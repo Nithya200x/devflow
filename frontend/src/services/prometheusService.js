@@ -6,6 +6,9 @@ export const getPrometheusHealth = () =>
 export const queryRange = (query, start, end, step = '15s') =>
   api.post('/prometheus/query_range', { query, start, end, step }).then(r => r.data);
 
+export const getMetricNames = () =>
+  api.get('/prometheus/label/__name__/values').then(r => r.data);
+
 export const getCPUMetrics = (params = {}) =>
   api.get('/prometheus/metrics/cpu', { params }).then(r => r.data);
 

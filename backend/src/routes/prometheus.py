@@ -133,3 +133,15 @@ def latency():
 def list_alerts():
     alerts = prometheus_service.list_active_alerts()
     return jsonify({"alerts": alerts, "count": len(alerts)}), 200
+
+
+@prometheus_bp.route("/label/__name__/values", methods=["GET"])
+@jwt_required()
+def label_values_name():
+    """Get all metric names from Prometheus."""
+    try:
+        result = prometheus_service.query('label_values(__name__)')
+        return jsonify(result), 200
+    except Exception as e:
+        logger.error(f"Failed to get metric names: {e}")
+        return jsonify({"error": str(e), "data": {"result": []}}), 500

@@ -49,151 +49,180 @@ class PrometheusService:
 
     def connect(self) -> bool:
         if not self._base_url:
-            logger.warning("PROMETHEUS_URL not set")
             self._connected = False
+            self.connected = False
             return False
-
         self._setup_session()
-
         try:
-            resp = self._session.get(f"{self._base_url}/api/v1/status/buildinfo", timeout=10)
-            if resp.status_code == 200:
-                data = resp.json()
-                self._version = data.get("data", {}).get("version", "")
-                self._connected = True
-                self._connect_time = time.time()
-                logger.info(f"Prometheus connected: {self._base_url} v{self._version}")
-                return True
-            logger.info("Prometheus buildinfo returned %s, trying up query", resp.status_code)
-        except requests.RequestException as e:
-            logger.info("Prometheus buildinfo failed: %s, trying up query", e)
-
-        try:
+            # Try buildinfo first for version
+            build_resp = self._session.get(
+                f"{self._base_url}/api/v1/buildinfo",
+                timeout=5,
+            )
+            if build_resp.status_code == 200:
+                build_data = build_resp.json()
+                if build_data.get("status") == "success" and "version" in build_data.get("data", {}):
+                    self._version = build_data["data"]["version"]
+                    logger.info(f"Prometheus version from buildinfo: {self._version}")
+            
+            # Then check connectivity with 'up' query
             resp = self._session.get(
                 f"{self._base_url}/api/v1/query",
                 params={"query": "up"},
-                timeout=10,
+                timeout=5,
             )
             if resp.status_code == 200:
                 self._connected = True
-                self._version = "unknown"
+                self.connected = True
+                # Try to get version from 'up' query result if not already set
+                if not self._version:
+                    data = resp.json()
+                    result = data.get("data", {}).get("result", [])
+                    if result:
+                        for item in result:
+                            metric = item.get("metric", {})
+                            if "version" in metric:
+                                self._version = metric["version"]
+                                break
                 self._connect_time = time.time()
-                logger.info("Prometheus connected via up query")
+                logger.info(f"Connected to Prometheus at {self._base_url} (version: {self._version})")
                 return True
         except requests.RequestException as e:
-            logger.info("Prometheus connection failed: %s", e)
-
+            logger.warning(f"Prometheus connection failed: {e}")
         self._connected = False
+        self.connected = False
         return False
 
     @property
-    def connected(self) -> bool:
-        return self._connected
+    def version(self):
+        return self._version
 
-    def _ensure_connected(self):
-        if not self._connected or not self._session:
+    def instant_query(self, query: str) -> Dict[str, Any]:
+        """Alias for query method for backward compatibility."""
+        return self.query(query)
+
+    def _request(self, method: str, endpoint: str, **kwargs) -> Dict[str, Any]:
+        if not self._session:
+            self._setup_session()
+        if not self._connected:
             self.connect()
-
-    def query(self, query: str) -> Dict[str, Any]:
-        self._ensure_connected()
-        if not self._connected or not self._session:
-            return {"status": "error", "error": "Prometheus not connected"}
+        url = f"{self._base_url}{endpoint}"
         try:
-            resp = self._session.get(
-                f"{self._base_url}/api/v1/query",
-                params={"query": query},
-                timeout=15,
-            )
-            resp.raise_for_status()
-            return resp.json()
+            resp = self._session.request(method, url, timeout=kwargs.pop("timeout", 10), **kwargs)
+            if resp.status_code == 200:
+                return resp.json()
+            logger.warning(f"Prometheus {method} {endpoint} failed: HTTP {resp.status_code}")
+            return {"status": "error", "error": f"HTTP {resp.status_code}"}
         except requests.RequestException as e:
-            logger.warning(f"Prometheus query failed: {e}")
+            logger.error(f"Prometheus request failed: {e}")
             return {"status": "error", "error": str(e)}
 
-    def instant_query(self, query: str, time: Optional[str] = None) -> Dict[str, Any]:
-        self._ensure_connected()
-        if not self._connected or not self._session:
-            return {"status": "error", "error": "Prometheus not connected"}
+    def query(self, query: str, time: str = None) -> Dict[str, Any]:
+        params = {"query": query}
+        if time:
+            params["time"] = time
+        if not self._session:
+            self._setup_session()
+        if not self._connected:
+            self.connect()
         try:
-            params = {"query": query}
-            if time:
-                params["time"] = time
             resp = self._session.get(
                 f"{self._base_url}/api/v1/query",
                 params=params,
-                timeout=15,
+                timeout=10,
             )
-            resp.raise_for_status()
-            return resp.json()
+            if resp.status_code == 200:
+                return resp.json()
+            logger.warning(f"Prometheus GET /api/v1/query failed: HTTP {resp.status_code}")
+            return {"status": "error", "error": f"HTTP {resp.status_code}"}
         except requests.RequestException as e:
-            logger.warning(f"Prometheus instant query failed: {e}")
+            logger.error(f"Prometheus request failed: {e}")
             return {"status": "error", "error": str(e)}
 
-    def range_query(
-        self, query: str, start: str, end: str, step: str = "15s"
-    ) -> Dict[str, Any]:
-        self._ensure_connected()
-        if not self._connected or not self._session:
-            return {"status": "error", "error": "Prometheus not connected"}
+    def range_query(self, query: str, start: str, end: str, step: str = "15s") -> Dict[str, Any]:
+        params = {"query": query, "start": start, "end": end, "step": step}
+        if not self._session:
+            self._setup_session()
+        if not self._connected:
+            self.connect()
         try:
             resp = self._session.get(
                 f"{self._base_url}/api/v1/query_range",
-                params={"query": query, "start": start, "end": end, "step": step},
-                timeout=30,
+                params=params,
+                timeout=10,
             )
-            resp.raise_for_status()
-            return resp.json()
+            if resp.status_code == 200:
+                return resp.json()
+            logger.warning(f"Prometheus GET /api/v1/query_range failed: HTTP {resp.status_code}")
+            return {"status": "error", "error": f"HTTP {resp.status_code}"}
         except requests.RequestException as e:
-            logger.warning(f"Prometheus range query failed: {e}")
+            logger.error(f"Prometheus request failed: {e}")
             return {"status": "error", "error": str(e)}
+
+    def label_values(self, label: str) -> Dict[str, Any]:
+        """Get all values for a label (e.g., __name__ for metric names)."""
+        if not self._base_url:
+            return {"status": "error", "error": "PROMETHEUS_URL not configured", "data": {"result": []}}
+        
+        if not self._connected:
+            self.connect()
+        
+        if not self._session:
+            self._setup_session()
+        
+        try:
+            resp = self._session.get(
+                f"{self._base_url}/api/v1/label/{label}/values",
+                timeout=10,
+            )
+            if resp.status_code == 200:
+                return resp.json()
+            logger.warning(f"label_values failed: HTTP {resp.status_code}")
+            return {"status": "error", "error": f"HTTP {resp.status_code}", "data": {"result": []}}
+        except requests.RequestException as e:
+            logger.error(f"label_values request failed: {e}")
+            return {"status": "error", "error": str(e), "data": {"result": []}}
 
     def get_cpu_metrics(self, namespace: str = "", pod: str = "") -> Dict[str, Any]:
         queries = {}
         if pod and namespace:
-            queries["pod_cpu_usage"] = f'rate(container_cpu_usage_seconds_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
-        elif namespace:
-            queries["namespace_cpu_usage"] = f'sum(rate(container_cpu_usage_seconds_total{{namespace="{namespace}"}}[5m]))'
-        queries["cluster_cpu_usage"] = "sum(rate(container_cpu_usage_seconds_total[5m])) / sum(machine_cpu_cores) * 100"
+            queries["cpu_usage"] = f'sum(rate(container_cpu_usage_seconds_total{{namespace="{namespace}",pod="{pod}"}}[5m])) by (container) * 100'
+            queries["cpu_limit"] = f'sum(kube_pod_container_resource_limits{{namespace="{namespace}",pod="{pod}",resource="cpu"}})/1000'
         return self._batch_query(queries)
 
     def get_memory_metrics(self, namespace: str = "", pod: str = "") -> Dict[str, Any]:
         queries = {}
         if pod and namespace:
-            queries["pod_memory_usage"] = f'container_memory_working_set_bytes{{namespace="{namespace}",pod="{pod}"}}'
-        elif namespace:
-            queries["namespace_memory_usage"] = f'sum(container_memory_working_set_bytes{{namespace="{namespace}"}})'
-        queries["cluster_memory_usage"] = "sum(container_memory_working_set_bytes) / sum(machine_memory_bytes) * 100"
+            queries["memory_usage"] = f'sum(container_memory_working_set_bytes{{namespace="{namespace}",pod="{pod}"}})'
+            queries["memory_limit"] = f'sum(kube_pod_container_resource_limits{{namespace="{namespace}",pod="{pod}",resource="memory"}})'
         return self._batch_query(queries)
 
     def get_disk_metrics(self, namespace: str = "", pod: str = "") -> Dict[str, Any]:
         queries = {}
         if pod and namespace:
-            queries["pod_disk_read"] = f'rate(container_fs_reads_bytes_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
-            queries["pod_disk_write"] = f'rate(container_fs_writes_bytes_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
-        queries["cluster_disk_usage"] = "sum(container_fs_usage_bytes) / sum(container_fs_limit_bytes) * 100"
+            queries["disk_reads"] = f'rate(container_fs_reads_bytes_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
+            queries["disk_writes"] = f'rate(container_fs_writes_bytes_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
         return self._batch_query(queries)
 
     def get_network_metrics(self, namespace: str = "", pod: str = "") -> Dict[str, Any]:
         queries = {}
         if pod and namespace:
-            queries["pod_network_rx"] = f'rate(container_network_receive_bytes_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
-            queries["pod_network_tx"] = f'rate(container_network_transmit_bytes_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
-        return self._batch_query(queries)
-
-    def get_node_metrics(self, node: str = "") -> Dict[str, Any]:
-        queries = {}
-        if node:
-            queries["node_cpu"] = f'100 - avg(rate(node_cpu_seconds_total{{mode="idle",node="{node}"}}[5m])) * 100'
-            queries["node_memory"] = f'(1 - node_memory_MemAvailable_bytes{{node="{node}"}} / node_memory_MemTotal_bytes{{node="{node}"}}) * 100'
-        else:
-            queries["node_count"] = "count(node_cpu_seconds_total{mode='idle'})"
+            queries["network_rx"] = f'rate(container_network_receive_bytes_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
+            queries["network_tx"] = f'rate(container_network_transmit_bytes_total{{namespace="{namespace}",pod="{pod}"}}[5m])'
         return self._batch_query(queries)
 
     def get_deployment_metrics(self, namespace: str = "", deployment: str = "") -> Dict[str, Any]:
         queries = {}
         if deployment and namespace:
-            queries["deployment_replicas"] = f'kube_deployment_status_replicas{{namespace="{namespace}",deployment="{deployment}"}}'
-            queries["deployment_available"] = f'kube_deployment_status_replicas_available{{namespace="{namespace}",deployment="{deployment}"}}'
+            queries["replicas_available"] = f'kube_deployment_status_replicas_available{{namespace="{namespace}",deployment="{deployment}"}}'
+            queries["replicas_desired"] = f'kube_deployment_status_replicas{{namespace="{namespace}",deployment="{deployment}"}}'
+        return self._batch_query(queries)
+
+    def get_node_metrics(self, node: str = "") -> Dict[str, Any]:
+        queries = {}
+        if node:
+            queries["node_cpu"] = f'rate(node_cpu_seconds_total{{node="{node}",mode="system"}}[5m])'
+            queries["node_memory"] = f'node_memory_MemAvailable_bytes{{node="{node}"}}'
         return self._batch_query(queries)
 
     def get_service_metrics(self, namespace: str = "", service: str = "") -> Dict[str, Any]:

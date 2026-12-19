@@ -107,7 +107,8 @@ class OrchestrationService:
         # For deployment failures, use category "deployment" and a short title
         if event.event_type == EventType.DEPLOYMENT_FAILED:
             category = "deployment"
-            summary = f"Deployment failed: {context.repository} ({context.namespace})"
+            ns = context.namespace
+            summary = f"Deployment failed: {context.repository}" + (f" ({ns})" if ns else "")
         else:
             category = event.source
 
