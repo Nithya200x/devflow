@@ -66,3 +66,8 @@ export const getGitHubDashboard = async () => {
   const res = await api.get('/github/dashboard');
   return res.data;
 };
+
+export const testGitHubConnection = async (token) => {
+  const res = await api.post('/github/test', { token });
+  return res.data;
+};

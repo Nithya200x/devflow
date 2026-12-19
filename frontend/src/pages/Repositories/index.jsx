@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiSearch, FiGithub, FiStar, FiGitBranch, FiCode, FiCpu, FiExternalLink, FiPlus, FiCheckCircle, FiX } from 'react-icons/fi';
+import { FiSearch, FiGithub, FiStar, FiGitBranch, FiCode, FiCpu, FiExternalLink, FiPlus, FiCheckCircle, FiX, FiEye, FiEyeOff, FiLock, FiUnlock, FiRefreshCw } from 'react-icons/fi';
 import * as githubService from '../../services/githubService';
 import { ConfirmDialog } from '../../components/Common/ConfirmDialog';
 import { useToast } from '../../components/Notifications/toastContext';
@@ -57,6 +57,23 @@ export default function Repositories() {
   const [confirmDisconnectRepo, setConfirmDisconnectRepo] = useState(null);
   const [disconnecting, setDisconnecting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  
+  // GitHub PAT connection state
+  const [githubStatus, setGithubStatus] = useState(null);
+  const [githubToken, setGithubToken] = useState('');
+  const [showToken, setShowToken] = useState(false);
+  const [tokenAction, setTokenAction] = useState(null); // 'connecting', 'testing', 'disconnecting'
+  const [tokenError, setTokenError] = useState(null);
+
+  const loadGithubStatus = useCallback(async () => {
+    try {
+      const status = await githubService.getGitHubStatus();
+      setGithubStatus(status);
+    } catch (err) {
+      console.warn('Failed to fetch GitHub status:', err);
+      setGithubStatus({ connected: false, github_username: '' });
+    }
+  }, []);
 
   const loadData = useCallback(async (cancelled) => {
     try {
@@ -78,10 +95,15 @@ export default function Repositories() {
 
   useEffect(() => {
     let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadData(() => cancelled);
+    const loadInitial = async () => {
+      await loadGithubStatus();
+      if (!cancelled) {
+        await loadData(() => cancelled);
+      }
+    };
+    loadInitial();
     return () => { cancelled = true; };
-  }, [loadData, refreshKey]);
+  }, [loadData, loadGithubStatus, refreshKey]);
 
   const handleConnect = async (owner, name) => {
     const repoName = `${owner}/${name}`;
@@ -122,6 +144,78 @@ export default function Repositories() {
     }
   };
 
+  // GitHub PAT connection handlers
+  const handleTestConnection = async () => {
+    if (!githubToken.trim()) {
+      setTokenError('Please enter a GitHub Personal Access Token');
+      return;
+    }
+    setTokenAction('testing');
+    setTokenError(null);
+    try {
+      const result = await githubService.testGitHubConnection(githubToken);
+      toast.success(`Connection successful for @${result.github_username}`);
+      setTokenError(null);
+    } catch (err) {
+      const msg = err?.response?.data?.msg || err.message || 'Connection test failed';
+      setTokenError(msg);
+      toast.error(msg);
+    } finally {
+      setTokenAction(null);
+    }
+  };
+
+  const handleConnectGithub = async () => {
+    if (!githubToken.trim()) {
+      setTokenError('Please enter a GitHub Personal Access Token');
+      return;
+    }
+    setTokenAction('connecting');
+    setTokenError(null);
+    try {
+      const result = await githubService.connectGitHub(githubToken);
+      toast.success(`GitHub connected as @${result.github_username}`);
+      setGithubToken('');
+      setGithubStatus({ connected: true, github_username: result.github_username });
+      setTokenError(null);
+      // Refresh repositories after connecting
+      setRefreshKey(k => k + 1);
+    } catch (err) {
+      const msg = err?.response?.data?.msg || err.message || 'Failed to connect GitHub';
+      setTokenError(msg);
+      toast.error(msg);
+    } finally {
+      setTokenAction(null);
+    }
+  };
+
+  const handleDisconnectGithub = async () => {
+    setTokenAction('disconnecting');
+    setTokenError(null);
+    try {
+      await githubService.disconnectGitHub();
+      toast.success('GitHub disconnected');
+      setGithubStatus({ connected: false, github_username: '' });
+      setRefreshKey(k => k + 1);
+    } catch (err) {
+      const msg = err?.response?.data?.msg || err.message || 'Failed to disconnect GitHub';
+      setTokenError(msg);
+      toast.error(msg);
+    } finally {
+      setTokenAction(null);
+    }
+  };
+
+  const handleRefreshRepos = async () => {
+    try {
+      await githubService.getGitHubRepos();
+      setRefreshKey(k => k + 1);
+      toast.success('Repositories refreshed');
+    } catch {
+      toast.error('Failed to refresh repositories');
+    }
+  };
+
   const connectedIds = new Set(connected.map(r => r.repo_id));
   const filtered = available.filter(r =>
     r.full_name?.toLowerCase().includes(search.toLowerCase()) ||
@@ -147,6 +241,120 @@ export default function Repositories() {
       </div>
 
       {error && <NetworkError error={error} onRetry={() => setRefreshKey(k => k + 1)} />}
+
+      {/* GitHub Connection Card */}
+      <div className="glass-panel" style={{ marginBottom: '2rem', borderColor: githubStatus?.connected ? 'rgba(16, 185, 129, 0.3)' : 'rgba(139, 92, 246, 0.2)' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', alignItems: 'flex-start' }}>
+          <div style={{ flex: 1, minWidth: '280px' }}>
+            <h3 style={{ margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <FiGithub size={18} style={{ color: githubStatus?.connected ? '#34d399' : 'var(--accent-violet)' }} />
+              GitHub Connection
+            </h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+              Connect your GitHub account to access repositories, commits, branches, pull requests, and CI/CD workflows.
+            </p>
+          </div>
+
+          {githubStatus?.connected ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                {githubStatus.github_username && (
+                  <a href={`https://github.com/${githubStatus.github_username}`} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'none', color: 'inherit' }}>
+                    <img 
+                      src={`https://github.com/${githubStatus.github_username}.png?size=32`} 
+                      alt={githubStatus.github_username}
+                      style={{ width: 32, height: 32, borderRadius: '50%', border: '2px solid var(--accent-violet)' }}
+                    />
+                    <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>@{githubStatus.github_username}</span>
+                  </a>
+                )}
+                <span className="badge connected" style={{ fontSize: '0.7rem' }}>
+                  <FiCheckCircle size={10} /> Connected
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button className="btn btn-ghost btn-sm" onClick={handleRefreshRepos} disabled={tokenAction !== null}>
+                  <FiRefreshCw size={14} className={tokenAction === 'testing' ? 'spin' : ''} /> Refresh Repos
+                </button>
+                <button className="btn btn-danger btn-sm" onClick={handleDisconnectGithub} disabled={tokenAction !== null}>
+                  <FiUnlock size={14} /> Disconnect
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ flex: 1, minWidth: '320px', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+                <div style={{ flex: 1, minWidth: '200px', position: 'relative' }}>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
+                    Personal Access Token
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showToken ? 'text' : 'password'}
+                      placeholder="Enter your GitHub Personal Access Token"
+                      value={githubToken}
+                      onChange={e => { setGithubToken(e.target.value); setTokenError(null); }}
+                      className="input"
+                      style={{ paddingRight: '90px', fontFamily: 'var(--mono-font)', fontSize: '0.85rem' }}
+                      disabled={tokenAction !== null}
+                      aria-label="GitHub Personal Access Token"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setShowToken(!showToken)}
+                      style={{ position: 'absolute', right: '45px', top: '50%', transform: 'translateY(-50%)', padding: '0.25rem 0.5rem', fontSize: '0.7rem' }}
+                      disabled={tokenAction !== null}
+                      aria-label={showToken ? 'Hide token' : 'Show token'}
+                    >
+                      {showToken ? <FiEyeOff size={14} /> : <FiEye size={14} />}
+                    </button>
+                  </div>
+                  {tokenError && <p style={{ color: '#ef4444', fontSize: '0.7rem', marginTop: '0.25rem' }}>{tokenError}</p>}
+                </div>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <button className="btn btn-primary btn-sm" onClick={handleConnectGithub} disabled={tokenAction !== null || !githubToken.trim()}>
+                    {tokenAction === 'connecting' ? (
+                      <>
+                        <span className="animate-spin" style={{ display: 'inline-block', width: 12, height: 12, border: '2px solid rgba(255,255,255,0.2)', borderTopColor: '#fff', borderRadius: '50%' }} />
+                        Connecting...
+                      </>
+                    ) : (
+                      <>
+                        <FiLock size={14} /> Connect GitHub
+                      </>
+                    )}
+                  </button>
+                  <button className="btn btn-ghost btn-sm" onClick={handleTestConnection} disabled={tokenAction !== null || !githubToken.trim()}>
+                    {tokenAction === 'testing' ? (
+                      <>
+                        <span className="animate-spin" style={{ display: 'inline-block', width: 12, height: 12, border: '2px solid rgba(255,255,255,0.2)', borderTopColor: '#fff', borderRadius: '50%' }} />
+                        Testing...
+                      </>
+                    ) : (
+                      <>
+                        <FiCheckCircle size={14} /> Test Connection
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: '1.6', padding: '0.75rem', background: 'rgba(0,0,0,0.15)', borderRadius: '6px' }}>
+                <strong>How to create a GitHub Personal Access Token:</strong>
+                <ol style={{ margin: '0.5rem 0 0 1.2rem', padding: 0 }}>
+                  <li>Go to <a href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-cyan)' }}>GitHub Settings → Developer settings → Personal access tokens</a></li>
+                  <li>Choose <strong>Classic</strong> (<code>ghp_</code>) or <strong>Fine-grained</strong> (<code>github_pat_</code>) token</li>
+                  <li>Select minimum scopes: <code>repo</code> (full control of private repos), <code>read:org</code>, <code>read:user</code>, <code>workflow</code> (for CI/CD)</li>
+                  <li>Generate token, copy it, and paste it above</li>
+                </ol>
+                <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                  Supports both classic (<code>ghp_</code>) and fine-grained (<code>github_pat_</code>) tokens. Tokens are encrypted and never exposed.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
 
       {connected.length > 0 && (
         <div style={{ marginBottom: '2.5rem' }}>

@@ -109,6 +109,33 @@ def status():
     }), 200
 
 
+@github_bp.route('/test', methods=['POST'])
+@jwt_required()
+def test_connection():
+    """Test a GitHub PAT without saving it."""
+    data = request.get_json()
+    if not data or not data.get('token'):
+        return jsonify({"msg": "GitHub Personal Access Token is required"}), 400
+
+    token = data['token'].strip()
+    auth = PATGitHubAuth(token)
+    gh = GitHubService(auth)
+    try:
+        gh_user = gh.get_user()
+    except PermissionError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
+    except Exception as e:
+        logger.error(f"GitHub connection test failed: {e}")
+        return jsonify({"msg": "Failed to connect to GitHub. Check the token and try again."}), 502
+
+    return jsonify({
+        "msg": "GitHub connection successful",
+        "github_username": gh_user.get("login", ""),
+        "github_id": gh_user.get("id"),
+        "github_avatar_url": gh_user.get("avatar_url")
+    }), 200
+
+
 # ── GitHub API Proxy (live from GitHub) ─────────────────────────
 
 @github_bp.route('/repos', methods=['GET'])
