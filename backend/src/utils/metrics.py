@@ -33,12 +33,6 @@ active_requests = Gauge(
     ["job"],
 )
 
-process_start_time = Gauge(
-    "process_start_time_seconds",
-    "Start time of the process since unix epoch in seconds.",
-    ["job"],
-)
-
 
 def register_metrics(app):
     @app.before_request
@@ -65,6 +59,3 @@ def register_metrics(app):
     @app.route("/metrics")
     def metrics():
         return generate_latest(), 200, {"Content-Type": CONTENT_TYPE_LATEST}
-    
-    # Initialize process start time gauge
-    process_start_time.labels(job=JOB_LABEL).set(time.time())
