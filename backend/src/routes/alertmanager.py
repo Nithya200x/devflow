@@ -1,6 +1,7 @@
 import hmac
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Optional
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
@@ -13,6 +14,7 @@ from orchestration.events.event_types import (
     HealthCheckFailed,
     OrchestrationEvent,
 )
+from models import Incident, db
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +129,19 @@ def webhook():
     processed = _am.process_webhook(payload)
     logger.info(f"Alertmanager webhook received: {len(processed)} alerts")
 
+    # Process each alert for incident creation
+    incidents_created = 0
+    incidents_resolved = 0
+
     for alert in processed:
+        # Handle incident creation/resolution
+        result = _handle_alert_incident(alert)
+        if result == "created":
+            incidents_created += 1
+        elif result == "resolved":
+            incidents_resolved += 1
+
+        # Also process through orchestration engine for correlation
         event = _map_alert_to_event(alert)
         if event:
             try:
@@ -139,7 +153,113 @@ def webhook():
     from services.repository_health_service import get_health_service
     get_health_service().invalidate()
 
-    return jsonify({"received": len(processed), "status": "ok"}), 200
+    return jsonify({
+        "received": len(processed),
+        "incidents_created": incidents_created,
+        "incidents_resolved": incidents_resolved,
+        "status": "ok"
+    }), 200
+
+
+def _handle_alert_incident(alert: dict) -> str:
+    """
+    Create or resolve incident based on alert status.
+    Returns: "created", "resolved", or "ignored"
+    """
+    from app import create_app
+    app = create_app(testing=False)
+    with app.app_context():
+        fingerprint = alert.get("fingerprint", "")
+        status = alert.get("status", "firing")
+        alertname = alert.get("alertname", "")
+        severity = alert.get("severity", "info")
+        namespace = alert.get("namespace", "")
+        pod = alert.get("pod", "")
+        instance = alert.get("instance", "")
+        summary = alert.get("summary", "")
+
+        if not fingerprint:
+            return "ignored"
+
+        # Check for existing incident with this fingerprint
+        existing = Incident.query.filter_by(
+            incident_id=f"AM-{fingerprint}"
+        ).first()
+
+        if status == "firing":
+            if existing:
+                # Update existing incident if it was resolved
+                if existing.status == "resolved":
+                    existing.status = "open"
+                    existing.resolved_at = None
+                    existing.resolution_reason = ""
+                    db.session.commit()
+                    logger.info(f"Re-opened incident for alert {alertname} (fingerprint: {fingerprint})")
+                    return "created"
+                return "ignored"
+
+            # Create new incident
+            category = _alertname_to_category(alertname)
+            repo = _infer_repository(namespace, pod, instance)
+
+            incident = Incident(
+                incident_id=f"AM-{fingerprint}",
+                summary=summary or f"Alert: {alertname}",
+                severity=severity,
+                category=category,
+                repository=repo,
+                status="open",
+                source="alertmanager",
+                evidence_json=None,
+                timeline_json=None,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.session.add(incident)
+            db.session.commit()
+            logger.info(f"Created incident {incident.incident_id} for alert {alertname}")
+            return "created"
+
+        elif status == "resolved":
+            if existing and existing.status != "resolved":
+                existing.status = "resolved"
+                existing.resolved_at = datetime.now(timezone.utc)
+                existing.resolution_reason = "Alert resolved via Alertmanager"
+                db.session.commit()
+                logger.info(f"Resolved incident {existing.incident_id} for alert {alertname}")
+                return "resolved"
+            return "ignored"
+
+        return "ignored"
+
+
+def _alertname_to_category(alertname: str) -> str:
+    """Map alert name to incident category."""
+    alert_lower = alertname.lower()
+    if "cpu" in alert_lower:
+        return "performance"
+    elif "memory" in alert_lower:
+        return "performance"
+    elif "latency" in alert_lower:
+        return "performance"
+    elif any(k in alert_lower for k in ("down", "unavailable", "unreachable")):
+        return "availability"
+    elif "disk" in alert_lower:
+        return "infrastructure"
+    elif "error" in alert_lower:
+        return "application"
+    return "alertmanager"
+
+
+def _infer_repository(namespace: str, pod: str, instance: str) -> str:
+    """Try to infer repository from alert labels."""
+    # Check if namespace matches a known project pattern
+    for part in [namespace, pod, instance]:
+        if part and "/" in part:
+            return part.split("/")[-1]
+        if part and "-" in part and len(part) > 3:
+            # Could be a deployment name like "myapp-prod"
+            return part
+    return "unknown"
 
 
 def _map_alert_to_event(alert: dict) -> Optional[OrchestrationEvent]:
