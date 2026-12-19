@@ -2,11 +2,126 @@ import os
 import time
 import logging
 import threading
-import json
 import snappy
 from typing import Dict, List, Optional
 from dataclasses import dataclass
 from prometheus_client import REGISTRY
+
+from google.protobuf import descriptor as _descriptor
+from google.protobuf import message as _message
+from google.protobuf import reflection as _reflection
+from google.protobuf import symbol_database as _symbol_database
+from google.protobuf import descriptor_pb2
+
+# Build descriptors programmatically
+_sym_db = _symbol_database.Default()
+
+# File descriptor
+file_desc = descriptor_pb2.FileDescriptorProto()
+file_desc.name = "prometheus_remote_write.proto"
+file_desc.package = "prometheus"
+file_desc.syntax = "proto3"
+
+# WriteRequest
+write_request_desc = file_desc.message_type.add()
+write_request_desc.name = "WriteRequest"
+ts_field = write_request_desc.field.add()
+ts_field.name = "timeseries"
+ts_field.number = 1
+ts_field.label = descriptor_pb2.FieldDescriptorProto.LABEL_REPEATED
+ts_field.type = descriptor_pb2.FieldDescriptorProto.TYPE_MESSAGE
+ts_field.type_name = ".prometheus.TimeSeries"
+
+# TimeSeries
+time_series_desc = file_desc.message_type.add()
+time_series_desc.name = "TimeSeries"
+labels_field = time_series_desc.field.add()
+labels_field.name = "labels"
+labels_field.number = 1
+labels_field.label = descriptor_pb2.FieldDescriptorProto.LABEL_REPEATED
+labels_field.type = descriptor_pb2.FieldDescriptorProto.TYPE_MESSAGE
+labels_field.type_name = ".prometheus.Label"
+
+samples_field = time_series_desc.field.add()
+samples_field.name = "samples"
+samples_field.number = 2
+samples_field.label = descriptor_pb2.FieldDescriptorProto.LABEL_REPEATED
+samples_field.type = descriptor_pb2.FieldDescriptorProto.TYPE_MESSAGE
+samples_field.type_name = ".prometheus.Sample"
+
+# Label
+label_desc = file_desc.message_type.add()
+label_desc.name = "Label"
+name_field = label_desc.field.add()
+name_field.name = "name"
+name_field.number = 1
+name_field.label = descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL
+name_field.type = descriptor_pb2.FieldDescriptorProto.TYPE_STRING
+
+value_field = label_desc.field.add()
+value_field.name = "value"
+value_field.number = 2
+value_field.label = descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL
+value_field.type = descriptor_pb2.FieldDescriptorProto.TYPE_STRING
+
+# Sample
+sample_desc = file_desc.message_type.add()
+sample_desc.name = "Sample"
+sample_value_field = sample_desc.field.add()
+sample_value_field.name = "value"
+sample_value_field.number = 1
+sample_value_field.label = descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL
+sample_value_field.type = descriptor_pb2.FieldDescriptorProto.TYPE_DOUBLE
+
+sample_timestamp_field = sample_desc.field.add()
+sample_timestamp_field.name = "timestamp"
+sample_timestamp_field.number = 2
+sample_timestamp_field.label = descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL
+sample_timestamp_field.type = descriptor_pb2.FieldDescriptorProto.TYPE_INT64
+
+# Create message classes using reflection
+file_desc_obj = _descriptor.FileDescriptor(
+    name="prometheus_remote_write.proto",
+    package="prometheus",
+    syntax="proto3",
+    serialized_pb=file_desc.SerializeToString(),
+)
+
+WriteRequest = _reflection.GeneratedProtocolMessageType(
+    'WriteRequest',
+    (_message.Message,),
+    {
+        'DESCRIPTOR': file_desc_obj.message_types_by_name['WriteRequest'],
+        '__module__': 'prometheus_remote_write_pb2',
+    }
+)
+
+TimeSeries = _reflection.GeneratedProtocolMessageType(
+    'TimeSeries',
+    (_message.Message,),
+    {
+        'DESCRIPTOR': file_desc_obj.message_types_by_name['TimeSeries'],
+        '__module__': 'prometheus_remote_write_pb2',
+    }
+)
+
+Label = _reflection.GeneratedProtocolMessageType(
+    'Label',
+    (_message.Message,),
+    {
+        'DESCRIPTOR': file_desc_obj.message_types_by_name['Label'],
+        '__module__': 'prometheus_remote_write_pb2',
+    }
+)
+
+Sample = _reflection.GeneratedProtocolMessageType(
+    'Sample',
+    (_message.Message,),
+    {
+        'DESCRIPTOR': file_desc_obj.message_types_by_name['Sample'],
+        '__module__': 'prometheus_remote_write_pb2',
+    }
+)
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +258,7 @@ class RemoteWriteService:
             except Exception as e:
                 error_str = str(e)
                 # Check if it's a permanent 4xx error (not 429)
-                if "permanent error" in error_str or "HTTP 4" in error_str and "429" not in error_str:
+                if "permanent error" in error_str or ("HTTP 4" in error_str and "429" not in error_str):
                     logger.error(f"Remote-write permanent error, not retrying: {e}")
                     raise
                 if attempt == self.config.max_retries - 1:
@@ -180,13 +295,6 @@ class RemoteWriteService:
     
     def _build_remote_write_payload(self, metrics: List[Dict]) -> bytes:
         """Build the Prometheus remote-write protobuf payload with Snappy compression."""
-        # Import protobuf generated classes
-        try:
-            from prometheus_client._buckets import _to_buckets
-        except ImportError:
-            # Fallback: build manually if internal API changes
-            _to_buckets = None
-        
         # Group by metric name and labels
         series_map = {}
         for m in metrics:
@@ -194,30 +302,36 @@ class RemoteWriteService:
             if key not in series_map:
                 series_map[key] = []
             series_map[key].append(m)
-        
-        # Build timeseries array
-        timeseries = []
+
+        # Build protobuf WriteRequest
+        write_request = WriteRequest()
+
         for (name, labels_tuple), samples in series_map.items():
             labels = dict(labels_tuple)
-            # Convert labels to Prometheus format
-            label_pairs = [{"name": k, "value": v} for k, v in labels.items()]
             
+            # Ensure __name__ label is present
+            if "__name__" not in labels:
+                labels["__name__"] = name
+
             # Sort samples by timestamp
             samples.sort(key=lambda x: x["timestamp_ms"])
-            
-            # Build samples array
-            sample_data = [{"value": s["value"], "timestamp": s["timestamp_ms"]} for s in samples]
-            
-            timeseries.append({
-                "labels": label_pairs,
-                "samples": sample_data,
-            })
+
+            ts = TimeSeries()
+            for label_name, label_value in sorted(labels.items()):
+                label = Label(name=label_name, value=str(label_value))
+                ts.labels.append(label)
+
+            for sample in samples:
+                s = Sample(value=float(sample["value"]), timestamp=int(sample["timestamp_ms"]))
+                ts.samples.append(s)
+
+            write_request.timeseries.append(ts)
+
+        # Serialize to protobuf binary
+        protobuf_data = write_request.SerializeToString()
         
-        payload = {"timeseries": timeseries}
-        json_data = json.dumps(payload).encode("utf-8")
-        
-        # Compress with snappy (Prometheus remote-write uses snappy)
-        return snappy.compress(json_data)
+        # Compress with raw snappy (Prometheus remote-write uses raw snappy, not framed)
+        return snappy.compress(protobuf_data)
     
     def _do_push(self, payload: bytes):
         """Execute the HTTP push to Grafana Cloud."""
