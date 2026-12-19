@@ -31,8 +31,16 @@ cd frontend; npm run dev
 .\scripts\traffic.ps1 -BaseUrl http://localhost:5000 -Count 500 -Concurrency 8
 ```
 
-## Seed demo data
+## Seed demo data (local SQLite)
 ```powershell
 python scripts/seed_demo.py
+```
+
+## Seed demo data (Render PostgreSQL)
+```powershell
+# Get the external DATABASE_URL from Render dashboard (Environment tab)
+$env:DATABASE_URL = "postgresql://user:pass@host:5432/dbname"
+python scripts/seed_demo.py --force
+# WARNING: --force is required for non-local DBs. Never commit real DATABASE_URL.
 ```
 POST DEPLOYMENT_FAILED event to /api/v1/orchestration/events then GET incidents.
