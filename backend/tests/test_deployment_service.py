@@ -888,8 +888,6 @@ class TestEmitDeploymentFailed:
     @patch("services.deployment_service.get_orchestrator")
     def test_emit_deployment_failed_real_deployment(self, mock_get_orchestrator):
         """Test that DEPLOYMENT_FAILED event is emitted for real deployment failures."""
-        from datetime import datetime, timezone
-        
         mock_orchestrator = MagicMock()
         mock_get_orchestrator.return_value = mock_orchestrator
 
@@ -1066,7 +1064,7 @@ class TestTriggerDeploymentEmitsFailedEvent:
             return d
 
         with app.app_context():
-            with patch("services.deployment_service.Deployment", side_effect=make_dep) as mock_dep_cls:
+            with patch("services.deployment_service.Deployment", side_effect=make_dep):
                 with patch("services.deployment_service.db"):
                     with patch("services.deployment_service.time.sleep"):  # Skip sleep in demo
                         result = DeploymentService.trigger_deployment(
