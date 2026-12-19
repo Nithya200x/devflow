@@ -121,6 +121,8 @@ def create_app(testing=False):
     jwt.init_app(app)
 
     register_metrics(app)
+    from services.metrics_service import start_metrics_sampler
+    start_metrics_sampler()
 
     @app.before_request
     def set_request_id():

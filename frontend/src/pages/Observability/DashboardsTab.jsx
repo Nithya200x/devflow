@@ -63,6 +63,21 @@ export function DashboardsTab({ grafanaHealth }) {
             <button className={`btn btn-sm ${viewMode === 'list' ? 'active' : ''}`} onClick={() => setViewMode('list')}><FiList size={14} /></button>
           </div>
           <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{filtered.length} dashboards</span>
+          <a
+            href={import.meta.env.VITE_GRAFANA_DASHBOARD_URL || import.meta.env.VITE_GRAFANA_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`btn btn-sm ${!import.meta.env.VITE_GRAFANA_DASHBOARD_URL && !import.meta.env.VITE_GRAFANA_URL ? 'btn-disabled' : ''}`}
+            style={{ pointerEvents: !import.meta.env.VITE_GRAFANA_DASHBOARD_URL && !import.meta.env.VITE_GRAFANA_URL ? 'none' : 'auto' }}
+          >
+            <FiExternalLink size={14} style={{ marginRight: '0.35rem' }} />
+            Open in Grafana
+          </a>
+          {!import.meta.env.VITE_GRAFANA_DASHBOARD_URL && !import.meta.env.VITE_GRAFANA_URL && (
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+              Set VITE_GRAFANA_DASHBOARD_URL to enable
+            </span>
+          )}
         </div>
       </div>
 
