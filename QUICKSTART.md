@@ -12,6 +12,9 @@ cd frontend; npm run dev
 ``n## Tests
 ``powershell
 .\scripts\test.ps1
+``n## Pre-push checks (run before every push)
+``powershell
+.\scripts\check.ps1
 ``n## Seed demo data
 ```powershell
 python scripts/seed_demo.py
