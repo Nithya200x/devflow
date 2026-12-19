@@ -138,9 +138,14 @@ class RemoteWriteService:
                 self._push_count += 1
                 self._last_push_time = time.time()
                 self._last_error = None
-                logger.info(f"Remote-write push successful: {len(payload)} bytes, {self._push_count} total pushes")
+                logger.info(f"Remote-write push successful: {len(payload)} bytes compressed, {self._push_count} total pushes")
                 return
             except Exception as e:
+                error_str = str(e)
+                # Check if it's a permanent 4xx error (not 429)
+                if "permanent error" in error_str or "HTTP 4" in error_str and "429" not in error_str:
+                    logger.error(f"Remote-write permanent error, not retrying: {e}")
+                    raise
                 if attempt == self.config.max_retries - 1:
                     raise
                 logger.warning(f"Remote-write attempt {attempt + 1} failed: {e}, retrying...")
@@ -227,13 +232,13 @@ class RemoteWriteService:
             })
             self._session.auth = (self.config.username, self.config.password)
         
-        # Ensure URL ends with /api/v1/write
+        # Use the configured URL directly. The user should provide the complete
+        # remote-write endpoint URL (e.g., https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom/push).
+        # Do NOT modify the URL - trust the configured value.
         url = self.config.url
-        if not url.endswith("/api/v1/write"):
-            if url.endswith("/api/prom"):
-                url = url.replace("/api/prom", "/api/v1/write")
-            elif not url.endswith("/api/v1/write"):
-                url = url.rstrip("/") + "/api/v1/write"
+        
+        # Log sanitized URL for debugging (no credentials)
+        logger.info(f"Remote-write POST to {url} (samples: {len(payload)} bytes compressed)")
         
         resp = self._session.post(
             url,
@@ -242,9 +247,15 @@ class RemoteWriteService:
         )
         
         if resp.status_code >= 400:
-            raise Exception(f"Remote-write failed: HTTP {resp.status_code} - {resp.text}")
+            # Log sanitized error response (first 500 chars, no credentials)
+            error_text = resp.text[:500] if resp.text else "No response body"
+            logger.error(f"Remote-write failed: HTTP {resp.status_code} - {error_text}")
+            # Don't retry permanent 4xx errors (except 429)
+            if 400 <= resp.status_code < 500 and resp.status_code != 429:
+                raise Exception(f"Remote-write permanent error: HTTP {resp.status_code} - {error_text}")
+            raise Exception(f"Remote-write failed: HTTP {resp.status_code} - {error_text}")
         
-        logger.debug(f"Remote-write push successful: {len(payload)} bytes")
+        logger.info(f"Remote-write push successful: HTTP {resp.status_code}, {len(payload)} bytes compressed")
 
 
 # Global instance
