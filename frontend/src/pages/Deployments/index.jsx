@@ -1,8 +1,9 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import {
   FiPlay, FiCheckCircle, FiXCircle, FiActivity, FiRotateCcw,
   FiClock, FiGitCommit, FiBox, FiServer, FiRefreshCw,
   FiTerminal, FiArrowUp, FiLoader, FiFileText, FiSearch, FiDownload,
+  FiZap, FiPlayCircle,
 } from 'react-icons/fi';
 import * as deploymentService from '../../services/deploymentService';
 import * as kubernetesService from '../../services/kubernetesService';
@@ -26,6 +27,7 @@ export default function DeploymentCenter() {
   const [actionLoading, setActionLoading] = useState(false);
   const [confirmRollbackId, setConfirmRollbackId] = useState(null);
   const [showDeployForm, setShowDeployForm] = useState(false);
+  const [showDemoDeploy, setShowDemoDeploy] = useState(false);
 
   const [selectedProject, setSelectedProject] = useState('');
   const [deployBranch, setDeployBranch] = useState('main');
@@ -55,11 +57,14 @@ export default function DeploymentCenter() {
     }
   }, []);
 
-  usePolling(fetchAll, 15000);
+  // Dynamic polling: 5s when active deployment, 15s otherwise
+  const activeDeployments = useMemo(() => 
+    deployments.filter(d => ['queued', 'building', 'deploying'].includes(d.status))
+  , [deployments]);
 
-  const runningDeploy = deployments.find(d =>
-    ['queued', 'building', 'deploying'].includes(d.status)
-  );
+  usePolling(fetchAll, activeDeployments.length > 0 ? 5000 : 15000);
+
+  const runningDeploy = activeDeployments[0];
 
   const handleDeploy = async () => {
     if (!selectedProject) return;
@@ -77,6 +82,30 @@ export default function DeploymentCenter() {
       await fetchAll();
     } catch (err) {
       toast.error(err?.response?.data?.msg || 'Failed to trigger deployment');
+      setError(err);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDemoDeploy = async () => {
+    if (!selectedProject) return;
+    setActionLoading(true);
+    try {
+      // Create a simulated deployment via the backend with demo_mode=true
+      await deploymentService.createDeployment({
+        project_id: parseInt(selectedProject, 10),
+        branch: deployBranch || 'main',
+        commit_sha: 'demo_' + Date.now().toString(36),
+        environment: deployEnv,
+        demo_mode: true,
+        force_failure: false,
+      });
+      toast.success(`Demo deployment triggered (${deployEnv} · SIMULATED)`);
+      setShowDemoDeploy(false);
+      await fetchAll();
+    } catch (err) {
+      toast.error(err?.response?.data?.msg || 'Failed to trigger demo deployment');
       setError(err);
     } finally {
       setActionLoading(false);
@@ -246,6 +275,9 @@ export default function DeploymentCenter() {
           <button className="btn btn-primary" onClick={() => setShowDeployForm(!showDeployForm)} disabled={actionLoading}>
             <FiPlay size={18} /> New Deployment
           </button>
+          <button className="btn btn-secondary" onClick={() => setShowDemoDeploy(!showDemoDeploy)} disabled={actionLoading}>
+            <FiZap size={18} /> Deploy Demo
+          </button>
           <button className="btn btn-ghost" onClick={fetchAll} disabled={loading}>
             <FiRefreshCw size={16} className={loading ? 'spin' : ''} />
           </button>
@@ -291,6 +323,44 @@ export default function DeploymentCenter() {
               {actionLoading ? <><FiLoader className="spin" size={16} /> Deploying...</> : <><FiPlay size={16} /> Deploy</>}
             </button>
             <button className="btn btn-ghost" onClick={() => setShowDeployForm(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {showDemoDeploy && (
+        <div className="glass-panel" style={{ padding: '1.5rem', marginBottom: '1.5rem', borderColor: 'var(--accent-cyan)', background: 'rgba(6, 182, 212, 0.05)' }}>
+          <h3 style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <FiZap size={18} style={{ color: 'var(--accent-cyan)' }} /> Deploy Demo <span className="badge" style={{ background: 'var(--accent-cyan)', color: '#000' }}>SIMULATED</span>
+          </h3>
+          <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'rgba(6, 182, 212, 0.1)', borderRadius: 'var(--radius-sm)' }}>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--accent-cyan)' }}>
+              This creates a simulated SUCCESS deployment with staged logs. No actual CI/CD is triggered.
+            </p>
+          </div>
+          <div className="grid-2-cols" style={{ gap: '1rem', marginBottom: '1rem' }}>
+            <div className="input-group">
+              <label>Project</label>
+              <select value={selectedProject} onChange={e => setSelectedProject(e.target.value)}>
+                <option value="">Select project...</option>
+                {projects.map(p => (
+                  <option key={p.id} value={p.id}>{p.full_name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="input-group">
+              <label>Environment</label>
+              <select value={deployEnv} onChange={e => setDeployEnv(e.target.value)}>
+                <option value="dev">Development</option>
+                <option value="staging">Staging</option>
+                <option value="prod">Production</option>
+              </select>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '0.75rem' }}>
+            <button className="btn btn-secondary" onClick={handleDemoDeploy} disabled={actionLoading || !selectedProject}>
+              {actionLoading ? <><FiLoader className="spin" size={16} /> Deploying Demo...</> : <><FiPlayCircle size={16} /> Deploy Demo</>}
+            </button>
+            <button className="btn btn-ghost" onClick={() => setShowDemoDeploy(false)}>Cancel</button>
           </div>
         </div>
       )}
