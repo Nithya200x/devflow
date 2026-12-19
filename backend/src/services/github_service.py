@@ -6,6 +6,7 @@ logger = logging.getLogger(__name__)
 
 GITHUB_API_BASE = "https://api.github.com"
 
+
 class GitHubService:
     def __init__(self, auth: BaseGitHubAuth):
         self.auth = auth
@@ -85,3 +86,54 @@ class GitHubService:
             "languages": languages,
             "topics": topics
         }
+
+    def get_workflow_runs(self, owner: str, repo: str, per_page: int = 30, 
+                          status: str = None, branch: str = None, 
+                          event: str = None, created_after: str = None) -> list:
+        """Fetch workflow runs for a repository."""
+        params = {"per_page": per_page}
+        if status:
+            params["status"] = status
+        if branch:
+            params["branch"] = branch
+        if event:
+            params["event"] = event
+        if created_after:
+            params["created"] = f">{created_after}"
+        
+        all_runs = []
+        page = 1
+        while len(all_runs) < per_page:
+            params["page"] = page
+            data = self._get(f"/repos/{owner}/{repo}/actions/runs", params=params)
+            runs = data.get("workflow_runs", [])
+            if not runs:
+                break
+            all_runs.extend(runs)
+            if len(runs) < per_page:
+                break
+            page += 1
+        return all_runs[:per_page]
+
+    def get_workflow_run(self, owner: str, repo: str, run_id: int) -> dict:
+        """Fetch a single workflow run by ID."""
+        return self._get(f"/repos/{owner}/{repo}/actions/runs/{run_id}")
+
+    def get_workflow_run_jobs(self, owner: str, repo: str, run_id: int, per_page: int = 50) -> list:
+        """Fetch jobs for a workflow run."""
+        params = {"per_page": per_page}
+        data = self._get(f"/repos/{owner}/{repo}/actions/runs/{run_id}/jobs", params=params)
+        return data.get("jobs", [])
+
+    def get_workflow_run_logs(self, owner: str, repo: str, run_id: int) -> str:
+        """Fetch logs for a workflow run (returns raw text)."""
+        url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/actions/runs/{run_id}/logs"
+        resp = requests.get(url, headers=self._headers(), timeout=30)
+        if resp.status_code == 401:
+            raise PermissionError("GitHub token is invalid or expired")
+        if resp.status_code == 403:
+            raise PermissionError("GitHub API rate limit exceeded")
+        if resp.status_code == 404:
+            return ""
+        resp.raise_for_status()
+        return resp.text

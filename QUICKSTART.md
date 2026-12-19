@@ -76,4 +76,16 @@ $env:ALERTMANAGER_WEBHOOK_SECRET = "your-webhook-secret"
 4. Click "Test Connection" then "Connect GitHub"
 5. Repositories will appear for selection
 
+## Render Deployment (Production)
+Set these in Render dashboard Environment tab:
+- `GRAFANA_CLOUD_PROMETHEUS_URL` - Grafana Cloud Prometheus remote-write URL
+- `GRAFANA_CLOUD_PROMETHEUS_USER` - Grafana Cloud user ID (numeric)
+- `GRAFANA_CLOUD_PROMETHEUS_PASS` - Grafana Cloud Access Policy token with metrics:write scope
+- `PROMETHEUS_JOB_LABEL` - Job label for metrics (default: devflow-backend)
+- `RENDER_API_KEY` - Render API key for deployment tracking
+- `RENDER_SERVICE_ID` - Render service ID for deployment tracking
+- `VERCEL_API_TOKEN` - Vercel API token for deployment tracking
+- `VERCEL_PROJECT_ID` - Vercel project ID
+- `VERCEL_TEAM_ID` - Vercel team ID (optional)
+
 POST DEPLOYMENT_FAILED event to /api/v1/orchestration/events then GET incidents.

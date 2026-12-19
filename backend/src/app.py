@@ -27,6 +27,8 @@ from routes.analytics import analytics_bp
 from routes.diagnostics import diagnostics_bp
 from routes.repository_health import repository_health_bp
 from routes.health import register_health_routes
+from routes.github_workflows import github_workflows_bp
+from routes.deployment_providers import deployment_providers_bp
 from utils.logging import setup_logging
 from utils.metrics import register_metrics
 from orchestration.collectors.github_collector import GitHubEvidenceCollector
@@ -122,7 +124,9 @@ def create_app(testing=False):
 
     register_metrics(app)
     from services.metrics_service import start_metrics_sampler
+    from services.remote_write_service import start_remote_write, stop_remote_write
     start_metrics_sampler()
+    start_remote_write()
 
     @app.before_request
     def set_request_id():
@@ -154,6 +158,8 @@ def create_app(testing=False):
     app.register_blueprint(analytics_bp, url_prefix='/api/v1/analytics')
     app.register_blueprint(diagnostics_bp, url_prefix='/api/v1/diagnostics')
     app.register_blueprint(repository_health_bp, url_prefix='/api/v1')
+    app.register_blueprint(github_workflows_bp, url_prefix='/api/v1/github/workflows')
+    app.register_blueprint(deployment_providers_bp, url_prefix='/api/v1/deployments/providers')
 
     _init_orchestration(app)
 
@@ -165,6 +171,10 @@ def create_app(testing=False):
     @app.teardown_appcontext
     def shutdown_session(exception=None):
         db.session.remove()
+
+    # Register cleanup for remote-write service
+    import atexit
+    atexit.register(stop_remote_write)
 
     with app.app_context():
         try:
@@ -288,6 +298,38 @@ def create_app(testing=False):
             logger.info("Deployment reconciliation background job started (60s interval)")
         except Exception as e:
             logger.warning("Deployment reconciliation background job init skipped: %s", e)
+
+        # GitHub workflow sync background job
+        try:
+            import threading
+            import time
+            from services.github_workflow_sync import get_github_workflow_sync_service
+            from models import User
+
+            def github_workflow_sync_worker():
+                """Background worker to sync GitHub workflow runs every 5 minutes."""
+                with app.app_context():
+                    while True:
+                        try:
+                            time.sleep(300)  # 5 minutes
+                            # Sync for all users with GitHub tokens
+                            users = User.query.filter(User.github_token != "").all()
+                            for user in users:
+                                try:
+                                    service = get_github_workflow_sync_service()
+                                    result = service.sync_user_workflows(user.username, per_repo=20, since_days=1)
+                                    if result.get("synced", 0) > 0:
+                                        logger.info(f"GitHub workflow sync for {user.username}: {result['synced']} runs synced")
+                                except Exception as e:
+                                    logger.warning(f"GitHub workflow sync for {user.username} failed: {e}")
+                        except Exception as e:
+                            logger.warning("GitHub workflow sync worker error: %s", e)
+
+            sync_thread = threading.Thread(target=github_workflow_sync_worker, daemon=True)
+            sync_thread.start()
+            logger.info("GitHub workflow sync background job started (5 min interval)")
+        except Exception as e:
+            logger.warning("GitHub workflow sync background job init skipped: %s", e)
 
     logger.info(f"{Config.APP_NAME} v{Config.APP_VERSION} started")
     return app

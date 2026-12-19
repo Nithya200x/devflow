@@ -1,9 +1,12 @@
+import os
 import time
 import psutil
-import os
 from collections import deque
 from threading import Lock
 from prometheus_client import REGISTRY
+
+
+JOB_LABEL = os.getenv("PROMETHEUS_JOB_LABEL", "devflow-backend")
 
 
 _request_ring = deque(maxlen=20)  # 5 minutes * 4 samples per minute (every 15s)
@@ -24,7 +27,8 @@ def _sample_now():
     for metric in REGISTRY.collect():
         if metric.name == "devflow_http_requests_total":
             for sample in metric.samples:
-                total += sample.value
+                if sample.labels.get("job") == JOB_LABEL:
+                    total += sample.value
     with _ring_lock:
         _request_ring.append((time.monotonic(), total))
 
@@ -61,10 +65,12 @@ def compute_error_rate():
     for metric in REGISTRY.collect():
         if metric.name == "devflow_http_requests_total":
             for sample in metric.samples:
-                total_requests += sample.value
+                if sample.labels.get("job") == JOB_LABEL:
+                    total_requests += sample.value
         elif metric.name == "devflow_http_errors_total":
             for sample in metric.samples:
-                total_errors += sample.value
+                if sample.labels.get("job") == JOB_LABEL:
+                    total_errors += sample.value
     if total_requests == 0:
         return 0.0
     return (total_errors / total_requests) * 100
@@ -77,15 +83,17 @@ def compute_p95_latency():
     for metric in REGISTRY.collect():
         if metric.name == "devflow_http_request_duration_seconds_bucket":
             for sample in metric.samples:
-                le = sample.labels.get("le", "+Inf")
-                try:
-                    le_val = float(le) if le != "+Inf" else float("inf")
-                except ValueError:
-                    continue
-                bucket_sums[le_val] = bucket_sums.get(le_val, 0) + sample.value
+                if sample.labels.get("job") == JOB_LABEL:
+                    le = sample.labels.get("le", "+Inf")
+                    try:
+                        le_val = float(le) if le != "+Inf" else float("inf")
+                    except ValueError:
+                        continue
+                    bucket_sums[le_val] = bucket_sums.get(le_val, 0) + sample.value
         elif metric.name == "devflow_http_request_duration_seconds_count":
             for sample in metric.samples:
-                total_count += sample.value
+                if sample.labels.get("job") == JOB_LABEL:
+                    total_count += sample.value
     if total_count == 0 or not bucket_sums:
         return 0.0
     target = total_count * 0.95
@@ -126,7 +134,8 @@ def get_active_requests():
         for metric in REGISTRY.collect():
             if metric.name == "devflow_active_requests":
                 for sample in metric.samples:
-                    return int(sample.value)
+                    if sample.labels.get("job") == JOB_LABEL:
+                        return int(sample.value)
     except Exception:
         pass
     return 0
@@ -138,7 +147,8 @@ def get_total_requests():
     for metric in REGISTRY.collect():
         if metric.name == "devflow_http_requests_total":
             for sample in metric.samples:
-                total += sample.value
+                if sample.labels.get("job") == JOB_LABEL:
+                    total += sample.value
     return int(total)
 
 
@@ -148,7 +158,8 @@ def get_total_errors():
     for metric in REGISTRY.collect():
         if metric.name == "devflow_http_errors_total":
             for sample in metric.samples:
-                total += sample.value
+                if sample.labels.get("job") == JOB_LABEL:
+                    total += sample.value
     return int(total)
 
 

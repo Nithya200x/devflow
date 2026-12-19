@@ -174,3 +174,112 @@ class NotificationDeliveryLog(db.Model):
     error_message = db.Column(db.Text, default="")
     payload_summary = db.Column(db.String(500), default="")
     created_at = db.Column(db.DateTime(timezone=True), default=now)
+
+
+class GitHubWorkflowRun(db.Model):
+    __tablename__ = 'github_workflow_run'
+    id = db.Column(db.Integer, primary_key=True)
+    # GitHub workflow run identifiers
+    run_id = db.Column(db.BigInteger, nullable=False, index=True)  # GitHub's run ID
+    run_number = db.Column(db.Integer, nullable=False)  # GitHub's run number
+    run_attempt = db.Column(db.Integer, default=1)
+    # Repository info
+    repo_owner = db.Column(db.String(100), nullable=False, index=True)
+    repo_name = db.Column(db.String(100), nullable=False, index=True)
+    repo_full_name = db.Column(db.String(200), nullable=False)
+    # Workflow info
+    workflow_name = db.Column(db.String(255), nullable=False)
+    workflow_id = db.Column(db.BigInteger, nullable=False)
+    # Commit info
+    commit_sha = db.Column(db.String(40), nullable=False)
+    commit_message = db.Column(db.Text, default="")
+    branch = db.Column(db.String(100), nullable=False)
+    # Status
+    status = db.Column(db.String(20), nullable=False)  # queued, in_progress, completed
+    conclusion = db.Column(db.String(20), nullable=True)  # success, failure, cancelled, skipped, timed_out, action_required
+    # Actor
+    actor_login = db.Column(db.String(100), nullable=False)
+    actor_avatar_url = db.Column(db.String(255), default="")
+    # Timestamps
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    run_started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # URLs
+    html_url = db.Column(db.String(255), default="")
+    jobs_url = db.Column(db.String(255), default="")
+    logs_url = db.Column(db.String(255), default="")
+    # Provider tracking
+    provider = db.Column(db.String(20), default="github_actions")  # github_actions, render, vercel, kubernetes, simulated
+    # Sync metadata
+    synced_at = db.Column(db.DateTime(timezone=True), default=now)
+    synced_by = db.Column(db.String(80), db.ForeignKey('user.username'), nullable=False)
+    
+    __table_args__ = (
+        db.UniqueConstraint('run_id', 'repo_owner', 'repo_name', name='uq_github_workflow_run'),
+    )
+
+
+class RenderDeployment(db.Model):
+    __tablename__ = 'render_deployment'
+    id = db.Column(db.Integer, primary_key=True)
+    # Render deployment identifiers
+    deploy_id = db.Column(db.String(100), nullable=False, index=True)  # Render's deploy ID
+    service_id = db.Column(db.String(100), nullable=False)
+    # Commit info
+    commit_sha = db.Column(db.String(40), nullable=False)
+    commit_message = db.Column(db.Text, default="")
+    branch = db.Column(db.String(100), nullable=False)
+    # Status
+    status = db.Column(db.String(20), nullable=False)  # created, build_in_progress, update_in_progress, live, failed, canceled
+    # Actor
+    created_by = db.Column(db.String(100), default="")
+    # Timestamps
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    started_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # URLs
+    deploy_url = db.Column(db.String(255), default="")
+    dashboard_url = db.Column(db.String(255), default="")
+    # Provider tracking
+    provider = db.Column(db.String(20), default="render")
+    # Sync metadata
+    synced_at = db.Column(db.DateTime(timezone=True), default=now)
+    synced_by = db.Column(db.String(80), db.ForeignKey('user.username'), nullable=False)
+    
+    __table_args__ = (
+        db.UniqueConstraint('deploy_id', 'service_id', name='uq_render_deployment'),
+    )
+
+
+class VercelDeployment(db.Model):
+    __tablename__ = 'vercel_deployment'
+    id = db.Column(db.Integer, primary_key=True)
+    # Vercel deployment identifiers
+    deployment_id = db.Column(db.String(100), nullable=False, index=True)  # Vercel's deployment ID
+    project_id = db.Column(db.String(100), nullable=False)
+    # Commit info
+    commit_sha = db.Column(db.String(40), nullable=False)
+    commit_message = db.Column(db.Text, default="")
+    branch = db.Column(db.String(100), nullable=False)
+    # Status
+    status = db.Column(db.String(20), nullable=False)  # queued, building, ready, error, canceled
+    # Actor
+    creator = db.Column(db.String(100), default="")
+    # Timestamps
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    ready_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # URLs
+    url = db.Column(db.String(255), default="")
+    inspector_url = db.Column(db.String(255), default="")
+    # Provider tracking
+    provider = db.Column(db.String(20), default="vercel")
+    # Sync metadata
+    synced_at = db.Column(db.DateTime(timezone=True), default=now)
+    synced_by = db.Column(db.String(80), db.ForeignKey('user.username'), nullable=False)
+    
+    __table_args__ = (
+        db.UniqueConstraint('deployment_id', 'project_id', name='uq_vercel_deployment'),
+    )
