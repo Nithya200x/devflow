@@ -158,7 +158,7 @@ def test_ai_service_falls_back_to_heuristic_when_no_provider():
         assert "suggested_fixes" in res
 
 
-def test_evidence_filtering_excludes_unconfigured_collectors():
+def test_evidence_filtering_excludes_unconfigured_collectors(monkeypatch):
     """Test that evidence collection excludes unconfigured collectors (docker, kubernetes, github)."""
     from orchestration.collectors.registry import CollectorRegistry
     from orchestration.collectors.docker_collector import DockerEvidenceCollector
@@ -166,6 +166,31 @@ def test_evidence_filtering_excludes_unconfigured_collectors():
     from orchestration.collectors.github_collector import GitHubEvidenceCollector
     from orchestration.collectors.prometheus_collector import PrometheusEvidenceCollector
     from orchestration.collectors.grafana_collector import GrafanaEvidenceCollector
+    from services.docker_service import DockerService
+    from services.kubernetes_service import KubernetesService
+    
+    # Ensure services report as unavailable/not configured
+    monkeypatch.delenv("DOCKER_HOST", raising=False)
+    monkeypatch.delenv("KUBECONFIG", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    
+    # Patch DockerService to always return not connected
+    def mock_docker_connect(self):
+        self._connected = False
+        self._client = None
+        return False
+    monkeypatch.setattr(DockerService, "connect", mock_docker_connect)
+    
+    # Patch KubernetesService to always return not connected
+    def mock_k8s_connect(self):
+        self._connected = False
+        self._core = None
+        self._apps = None
+        return False
+    monkeypatch.setattr(KubernetesService, "connect", mock_k8s_connect)
+    
+    # Patch get_github_service to return None (not configured)
+    monkeypatch.setattr("services.github_status.get_github_service", lambda username: None)
     
     # Create a registry with all collectors
     registry = CollectorRegistry()
@@ -177,7 +202,7 @@ def test_evidence_filtering_excludes_unconfigured_collectors():
     # GitHub is not configured (no GITHUB_TOKEN)
     github_collector = GitHubEvidenceCollector()
     
-    # Prometheus and Grafana are configured
+    # Prometheus and Grafana are configured (mock them to return data)
     prom_collector = PrometheusEvidenceCollector()
     grafana_collector = GrafanaEvidenceCollector()
     
