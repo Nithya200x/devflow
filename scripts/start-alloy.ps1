@@ -1,215 +1,116 @@
-#requires -Version 5.1
+#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Starts Grafana Alloy to scrape DevFlow backend /metrics and remote-write to Grafana Cloud.
+    Starts Grafana Alloy to scrape the DevFlow /metrics endpoint and remote_write to Grafana Cloud.
 
 .DESCRIPTION
-    - Locates the project root and the Alloy executable.
-    - Loads PROMETHEUS_URL / PROMETHEUS_USERNAME / PROMETHEUS_PASSWORD from backend/.env.
-    - Derives the Grafana Cloud remote-write URL (query base + /push).
-    - Validates the Alloy configuration before starting.
-    - Uses a persistent storage directory under %LOCALAPPDATA% (outside the repo).
-    - Prevents duplicate Alloy instances.
-    - Never prints credentials.
+    This script runs Grafana Alloy (the successor to Promtail/Agent) configured to:
+    1. Scrape the DevFlow backend /metrics endpoint
+    2. Remote write metrics to Grafana Cloud Prometheus
+    3. Uses credentials from environment variables only
 
-.PARAMETER ValidateOnly
-    Validate the configuration and exit without starting Alloy.
-
-.PARAMETER Background
-    Start Alloy as a hidden background process and return the PID.
-    Otherwise Alloy runs in the foreground until Ctrl+C.
+.REQUIREMENTS
+    - Grafana Alloy installed (https://grafana.com/docs/alloy/latest/set-up/install/)
+    - Environment variables set:
+        ALLOY_GRAFANA_CLOUD_PROMETHEUS_URL    - e.g., https://prometheus-prod-XX-prod-region.grafana.net/api/prom
+        ALLOY_GRAFANA_CLOUD_PROMETHEUS_USER   - Numeric user ID from Grafana Cloud
+        ALLOY_GRAFANA_CLOUD_PROMETHEUS_PASS   - Access Policy token with metrics:write scope
+        ALLOY_DEVFLOW_METRICS_URL             - e.g., http://localhost:5000/metrics (or Render URL)
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\start-alloy.ps1
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\start-alloy.ps1 -ValidateOnly
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\start-alloy.ps1 -Background
+    $env:ALLOY_GRAFANA_CLOUD_PROMETHEUS_URL = "https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom"
+    $env:ALLOY_GRAFANA_CLOUD_PROMETHEUS_USER = "123456"
+    $env:ALLOY_GRAFANA_CLOUD_PROMETHEUS_PASS = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+    $env:ALLOY_DEVFLOW_METRICS_URL = "https://devflow.example.com/metrics"
+    .\scripts\start-alloy.ps1
+
+.NOTES
+    For Render deployment, use the external URL for ALLOY_DEVFLOW_METRICS_URL.
+    The Alloy config file is generated at $env:TEMP\alloy-config.alloy
 #>
-[CmdletBinding()]
-param(
-    [switch]$ValidateOnly,
-    [switch]$Background
+
+param()
+
+$ErrorActionPreference = "Stop"
+
+# Required environment variables
+$requiredVars = @(
+    "ALLOY_GRAFANA_CLOUD_PROMETHEUS_URL",
+    "ALLOY_GRAFANA_CLOUD_PROMETHEUS_USER",
+    "ALLOY_GRAFANA_CLOUD_PROMETHEUS_PASS",
+    "ALLOY_DEVFLOW_METRICS_URL"
 )
 
-$ErrorActionPreference = 'Stop'
+$missing = @()
+foreach ($var in $requiredVars) {
+    if (-not [string]::IsNullOrEmpty($env:$var)) { continue }
+    $missing += $var
+}
 
-function Stop-WithError {
-    param([string]$Message)
-    Write-Error $Message
+if ($missing.Count -gt 0) {
+    Write-Error "Missing required environment variables: $($missing -join ', ')"
+    Write-Host "Set them and re-run:" -ForegroundColor Yellow
+    foreach ($v in $missing) { Write-Host "  $env:$v = '...'" }
     exit 1
 }
 
-function Read-DotEnvFile {
-    param([string]$Path)
-    $values = @{}
-    foreach ($raw in Get-Content -LiteralPath $Path) {
-        $line = $raw.Trim().TrimStart([char]0xFEFF)
-        if ($line -eq '' -or $line.StartsWith('#')) { continue }
-        if ($line -match '^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') {
-            $key = $Matches[1]
-            $val = $Matches[2]
-            if ($val.Length -ge 2 -and (
-                    ($val[0] -eq '"' -and $val[-1] -eq '"') -or
-                    ($val[0] -eq "'" -and $val[-1] -eq "'"))) {
-                $quote = $val[0]
-                $val = $val.Substring(1, $val.Length - 2)
-                if ($quote -eq '"') {
-                    $val = $val.Replace('\"', '"').Replace('\\', '\').Replace('\n', "`n").Replace('\t', "`t")
-                }
-            } else {
-                $comment = $val.IndexOf(' #')
-                if ($comment -ge 0) { $val = $val.Substring(0, $comment) }
-                $val = $val.Trim()
-            }
-            $values[$key] = $val
-        }
+# Generate Alloy config
+$configPath = Join-Path $env:TEMP "alloy-config.alloy"
+$config = @"
+prometheus.scrape "devflow" {
+  targets = [
+    { "__address__" = "$($env:ALLOY_DEVFLOW_METRICS_URL.Replace('http://', '').Replace('https://', '').Replace('/metrics', ''))" }
+  ]
+  metrics_path = "/metrics"
+  scrape_interval = "15s"
+  scrape_timeout = "10s"
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = "$($env:ALLOY_GRAFANA_CLOUD_PROMETHEUS_URL)"
+    basic_auth {
+      username = "$($env:ALLOY_GRAFANA_CLOUD_PROMETHEUS_USER)"
+      password = "$($env:ALLOY_GRAFANA_CLOUD_PROMETHEUS_PASS)"
     }
-    return $values
+  }
+  external_labels = {
+    cluster = "devflow"
+    environment = "$($env:FLASK_ENV ?? 'production')"
+  }
 }
 
-function Resolve-RemoteWriteUrl {
-    param([string]$QueryUrl)
-    $base = $QueryUrl.Trim().TrimEnd('/')
-    if ($base -notmatch '/api/prom') {
-        if ($base -match 'grafana') { $base = $base + '/api/prom' }
-    }
-    if ($base -match '/api/prom/push$') { return $base }
-    if ($base -match '/api/prom$') { return $base + '/push' }
-    $idx = $base.IndexOf('/api/prom')
-    if ($idx -ge 0) { $base = $base.Substring(0, $idx + '/api/prom'.Length) }
-    return $base + '/push'
+prometheus.exporter.unix "localhost" {
+  // Optional: export node metrics if needed
 }
+"@
 
-# --- 1. Project root ---------------------------------------------------------
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ProjectRoot = Split-Path -Parent $ScriptDir
-if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot 'backend'))) {
-    Stop-WithError "Could not locate project root from script path: $ScriptDir"
-}
+$config | Out-File -FilePath $configPath -Encoding utf8
+Write-Host "Generated Alloy config at $configPath" -ForegroundColor Green
 
-# --- 2. Alloy executable -----------------------------------------------------
-$AlloyCandidates = @(
-    (Join-Path $env:LOCALAPPDATA 'Grafana\Alloy\alloy.exe'),
-    (Join-Path $env:LOCALAPPDATA 'GrafanaLabs\Alloy\alloy.exe'),
-    'C:\Program Files\GrafanaLabs\Alloy\alloy.exe',
-    'C:\Program Files\Grafana\Alloy\alloy.exe'
-)
-$AlloyExe = $null
-if ($env:ALLOY_EXE -and (Test-Path -LiteralPath $env:ALLOY_EXE)) {
-    $AlloyExe = $env:ALLOY_EXE
-} else {
-    foreach ($candidate in $AlloyCandidates) {
-        if (Test-Path -LiteralPath $candidate) { $AlloyExe = $candidate; break }
+# Check if alloy is available
+$alloyCmd = "alloy"
+if (-not (Get-Command $alloyCmd -ErrorAction SilentlyContinue)) {
+    # Try common install locations
+    $possible = @(
+        "C:\Program Files\Grafana Alloy\alloy.exe",
+        "C:\Program Files\Grafana\Alloy\alloy.exe",
+        "/usr/bin/alloy",
+        "/opt/alloy/alloy"
+    )
+    foreach ($p in $possible) {
+        if (Test-Path $p) { $alloyCmd = $p; break }
     }
 }
-if (-not $AlloyExe) {
-    $cmd = Get-Command alloy -ErrorAction SilentlyContinue
-    if ($cmd) { $AlloyExe = $cmd.Source }
-}
-if (-not $AlloyExe) {
-    Stop-WithError ("Grafana Alloy not found. Expected at {0} or set ALLOY_EXE." -f $AlloyCandidates[0])
+
+if (-not (Get-Command $alloyCmd -ErrorAction SilentlyContinue)) {
+    Write-Error "Grafana Alloy not found in PATH. Install from https://grafana.com/docs/alloy/latest/set-up/install/"
+    exit 1
 }
 
-# --- 3. Config + env ---------------------------------------------------------
-$ConfigPath = Join-Path $ProjectRoot 'monitoring\alloy\config.alloy'
-if (-not (Test-Path -LiteralPath $ConfigPath)) {
-    Stop-WithError "Alloy config not found: $ConfigPath"
-}
+Write-Host "Starting Grafana Alloy with config: $configPath" -ForegroundColor Cyan
+Write-Host "Scraping: $($env:ALLOY_DEVFLOW_METRICS_URL)" -ForegroundColor Gray
+Write-Host "Remote writing to: $($env:ALLOY_GRAFANA_CLOUD_PROMETHEUS_URL)" -ForegroundColor Gray
+Write-Host "Press Ctrl+C to stop" -ForegroundColor Gray
 
-$EnvPath = Join-Path $ProjectRoot 'backend\.env'
-if (-not (Test-Path -LiteralPath $EnvPath)) {
-    Stop-WithError "backend/.env not found: $EnvPath"
-}
-
-$dotenv = Read-DotEnvFile -Path $EnvPath
-
-$PromUrl  = if ($dotenv.ContainsKey('PROMETHEUS_URL'))      { $dotenv['PROMETHEUS_URL'] }      else { $env:PROMETHEUS_URL }
-$PromUser = if ($dotenv.ContainsKey('PROMETHEUS_USERNAME')) { $dotenv['PROMETHEUS_USERNAME'] } else { $env:PROMETHEUS_USERNAME }
-$PromPass = if ($dotenv.ContainsKey('PROMETHEUS_PASSWORD')) { $dotenv['PROMETHEUS_PASSWORD'] } else { $env:PROMETHEUS_PASSWORD }
-$BackendPort = if ($dotenv.ContainsKey('PORT')) { $dotenv['PORT'] } else { $env:PORT }
-if (-not $BackendPort) { $BackendPort = '5000' }
-
-$missing = @()
-if (-not $PromUrl)  { $missing += 'PROMETHEUS_URL' }
-if (-not $PromUser) { $missing += 'PROMETHEUS_USERNAME' }
-if (-not $PromPass) { $missing += 'PROMETHEUS_PASSWORD' }
-if ($missing.Count -gt 0) {
-    Stop-WithError ("Missing required variables in backend/.env: {0}. Add them and retry." -f ($missing -join ', '))
-}
-
-$RemoteWriteUrl = Resolve-RemoteWriteUrl -QueryUrl $PromUrl
-
-# Export for the Alloy child process only (never printed).
-$env:GRAFANA_PROMETHEUS_REMOTE_WRITE_URL = $RemoteWriteUrl
-$env:PROMETHEUS_USERNAME = $PromUser
-$env:PROMETHEUS_PASSWORD = $PromPass
-
-# --- 4. Persistent storage / logs outside the repo --------------------------
-$StateRoot  = Join-Path $env:LOCALAPPDATA 'DevFlow\alloy'
-$StoragePath = Join-Path $StateRoot 'data'
-$LogDir      = Join-Path $StateRoot 'logs'
-New-Item -ItemType Directory -Force -Path $StoragePath | Out-Null
-New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
-
-# --- 5. Duplicate / port guards ---------------------------------------------
-$running = Get-CimInstance Win32_Process -Filter "Name = 'alloy.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -and $_.CommandLine -match '\brun\b' -and $_.CommandLine -match [regex]::Escape($ConfigPath) }
-if ($running) {
-    $pids = ($running | ForEach-Object { $_.ProcessId }) -join ', '
-    Write-Host "Alloy is already running for this config (PID: $pids). Not starting a duplicate."
-    exit 0
-}
-
-$portInUse = Get-NetTCPConnection -LocalPort 12345 -State Listen -ErrorAction SilentlyContinue
-if ($portInUse) {
-    Stop-WithError "Port 127.0.0.1:12345 is already in use. Stop the other process or change the Alloy listen address."
-}
-
-if ($BackendPort -ne '5000') {
-    Write-Warning "backend/.env PORT=$BackendPort, but monitoring/alloy/config.alloy scrapes 127.0.0.1:5000. Update the config target if the backend port changed."
-}
-
-$remoteUri = [uri]$RemoteWriteUrl
-Write-Host ("Alloy executable : {0}" -f $AlloyExe)
-Write-Host ("Config           : {0}" -f $ConfigPath)
-Write-Host ("Remote-write     : {0}://{1}{2}" -f $remoteUri.Scheme, $remoteUri.Host, $remoteUri.AbsolutePath)
-Write-Host ("Storage path     : {0}" -f $StoragePath)
-Write-Host ("Credentials      : PROMETHEUS_USERNAME/PASSWORD loaded (values hidden)")
-
-# --- 6. Validate configuration ----------------------------------------------
-Write-Host "Validating Alloy configuration..."
-& $AlloyExe validate $ConfigPath | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Stop-WithError "Alloy configuration validation failed (exit $LASTEXITCODE)."
-}
-Write-Host "Configuration is valid."
-
-if ($ValidateOnly) { exit 0 }
-
-# --- 7. Start Alloy ----------------------------------------------------------
-$alloyArgs = @(
-    'run',
-    ("--storage.path={0}" -f $StoragePath),
-    '--server.http.listen-addr=127.0.0.1:12345',
-    '--disable-reporting',
-    $ConfigPath
-)
-
-if ($Background) {
-    $outLog = Join-Path $LogDir 'alloy.out.log'
-    $errLog = Join-Path $LogDir 'alloy.err.log'
-    Remove-Item -LiteralPath $outLog, $errLog -ErrorAction SilentlyContinue
-    $proc = Start-Process -FilePath $AlloyExe -ArgumentList $alloyArgs -PassThru -WindowStyle Hidden `
-        -RedirectStandardOutput $outLog -RedirectStandardError $errLog
-    Start-Sleep -Seconds 2
-    if ($proc.HasExited) {
-        $tail = Get-Content -LiteralPath $errLog -Tail 20 -ErrorAction SilentlyContinue
-        Stop-WithError ("Alloy exited immediately (code {0}). Log tail:`n{1}" -f $proc.ExitCode, ($tail -join "`n"))
-    }
-    Write-Host ("Alloy started in background. PID: {0}" -f $proc.Id)
-    Write-Host ("Logs: {0}" -f $errLog)
-} else {
-    Write-Host "Starting Alloy in foreground. Press Ctrl+C to stop."
-    & $AlloyExe @alloyArgs
-}
+& $alloyCmd run $configPath
