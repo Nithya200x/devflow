@@ -322,6 +322,11 @@ def create_app(testing=False):
                                         logger.info(f"GitHub workflow sync for {user.username}: {result['synced']} runs synced")
                                 except Exception as e:
                                     logger.warning(f"GitHub workflow sync for {user.username} failed: {e}")
+                            # Clean up any stale sessions
+                            try:
+                                db.session.remove()
+                            except Exception:
+                                pass
                         except Exception as e:
                             logger.warning("GitHub workflow sync worker error: %s", e)
 
@@ -330,6 +335,43 @@ def create_app(testing=False):
             logger.info("GitHub workflow sync background job started (5 min interval)")
         except Exception as e:
             logger.warning("GitHub workflow sync background job init skipped: %s", e)
+
+        # Deployment provider sync background job (Render/Vercel)
+        try:
+            import threading
+            import time
+            from services.deployment_provider_sync import get_deployment_provider_sync_service
+            from models import User
+
+            def deployment_provider_sync_worker():
+                """Background worker to sync Render/Vercel deployments every 5 minutes."""
+                with app.app_context():
+                    while True:
+                        try:
+                            time.sleep(300)  # 5 minutes
+                            # Sync for all users
+                            users = User.query.all()
+                            for user in users:
+                                try:
+                                    service = get_deployment_provider_sync_service()
+                                    result = service.sync_user_deployments(user.username, provider="all", limit=20)
+                                    if result.get("synced", 0) > 0:
+                                        logger.info(f"Deployment provider sync for {user.username}: {result['synced']} deployments synced")
+                                except Exception as e:
+                                    logger.warning(f"Deployment provider sync for {user.username} failed: {e}")
+                            # Clean up any stale sessions
+                            try:
+                                db.session.remove()
+                            except Exception:
+                                pass
+                        except Exception as e:
+                            logger.warning("Deployment provider sync worker error: %s", e)
+
+            provider_sync_thread = threading.Thread(target=deployment_provider_sync_worker, daemon=True)
+            provider_sync_thread.start()
+            logger.info("Deployment provider sync background job started (5 min interval)")
+        except Exception as e:
+            logger.warning("Deployment provider sync background job init skipped: %s", e)
 
     logger.info(f"{Config.APP_NAME} v{Config.APP_VERSION} started")
     return app

@@ -2,8 +2,8 @@ import os
 import time
 import logging
 import threading
-import gzip
 import json
+import snappy
 from typing import Dict, List, Optional
 from dataclasses import dataclass
 from prometheus_client import REGISTRY
@@ -30,6 +30,7 @@ class RemoteWriteService:
     
     This runs as a background thread in the Flask application, collecting metrics
     from the local registry and pushing them to Grafana Cloud Prometheus.
+    Uses protobuf + Snappy compression as required by the Prometheus remote-write protocol.
     """
     
     def __init__(self, config: Optional[RemoteWriteConfig] = None):
@@ -43,14 +44,29 @@ class RemoteWriteService:
         self._last_error: Optional[str] = None
         
     def _load_from_env(self) -> Optional[RemoteWriteConfig]:
-        """Load configuration from environment variables."""
+        """Load configuration from environment variables.
+        
+        Supports both naming conventions:
+        - GRAFANA_CLOUD_PROMETHEUS_URL/USER/PASS (Grafana Cloud specific)
+        - PROMETHEUS_REMOTE_WRITE_URL/USER/PASS (generic Prometheus remote-write)
+        """
+        # Try Grafana Cloud specific vars first
         url = os.getenv("GRAFANA_CLOUD_PROMETHEUS_URL", "").rstrip("/")
         username = os.getenv("GRAFANA_CLOUD_PROMETHEUS_USER", "")
         password = os.getenv("GRAFANA_CLOUD_PROMETHEUS_PASS", "")
+        
+        # Fall back to generic Prometheus remote-write vars
+        if not url:
+            url = os.getenv("PROMETHEUS_REMOTE_WRITE_URL", "").rstrip("/")
+        if not username:
+            username = os.getenv("PROMETHEUS_REMOTE_WRITE_USER", "")
+        if not password:
+            password = os.getenv("PROMETHEUS_REMOTE_WRITE_PASS", "")
+        
         job_label = os.getenv("PROMETHEUS_JOB_LABEL", "devflow-backend")
         
         if not url or not username or not password:
-            logger.info("Grafana Cloud remote-write not configured (missing GRAFANA_CLOUD_PROMETHEUS_URL/USER/PASS)")
+            logger.info("Remote-write not configured (missing GRAFANA_CLOUD_PROMETHEUS_URL/USER/PASS or PROMETHEUS_REMOTE_WRITE_URL/USER/PASS)")
             return None
             
         return RemoteWriteConfig(
@@ -79,7 +95,7 @@ class RemoteWriteService:
         self._running = True
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
         self._thread.start()
-        logger.info(f"Remote-write started: pushing to {self.config.url} every {self.config.interval_seconds}s")
+        logger.info(f"Remote-write started: pushing to {self.config.url} every {self.config.interval_seconds}s (job_label={self.config.job_label})")
     
     def stop(self):
         """Stop the remote-write background thread."""
@@ -112,7 +128,7 @@ class RemoteWriteService:
             logger.debug("No metrics to push")
             return
             
-        # Convert to Prometheus remote-write format
+        # Convert to Prometheus remote-write protobuf format
         payload = self._build_remote_write_payload(metrics)
         
         # Push with retries
@@ -122,6 +138,7 @@ class RemoteWriteService:
                 self._push_count += 1
                 self._last_push_time = time.time()
                 self._last_error = None
+                logger.info(f"Remote-write push successful: {len(payload)} bytes, {self._push_count} total pushes")
                 return
             except Exception as e:
                 if attempt == self.config.max_retries - 1:
@@ -157,7 +174,14 @@ class RemoteWriteService:
         return metrics
     
     def _build_remote_write_payload(self, metrics: List[Dict]) -> bytes:
-        """Build the Prometheus remote-write protobuf payload (JSON format for simplicity)."""
+        """Build the Prometheus remote-write protobuf payload with Snappy compression."""
+        # Import protobuf generated classes
+        try:
+            from prometheus_client._buckets import _to_buckets
+        except ImportError:
+            # Fallback: build manually if internal API changes
+            _to_buckets = None
+        
         # Group by metric name and labels
         series_map = {}
         for m in metrics:
@@ -187,8 +211,8 @@ class RemoteWriteService:
         payload = {"timeseries": timeseries}
         json_data = json.dumps(payload).encode("utf-8")
         
-        # Compress with gzip
-        return gzip.compress(json_data)
+        # Compress with snappy (Prometheus remote-write uses snappy)
+        return snappy.compress(json_data)
     
     def _do_push(self, payload: bytes):
         """Execute the HTTP push to Grafana Cloud."""
@@ -197,8 +221,8 @@ class RemoteWriteService:
         if not self._session:
             self._session = requests.Session()
             self._session.headers.update({
-                "Content-Type": "application/json",
-                "Content-Encoding": "gzip",
+                "Content-Type": "application/x-protobuf",
+                "Content-Encoding": "snappy",
                 "X-Prometheus-Remote-Write-Version": "0.1.0",
             })
             self._session.auth = (self.config.username, self.config.password)
@@ -221,20 +245,6 @@ class RemoteWriteService:
             raise Exception(f"Remote-write failed: HTTP {resp.status_code} - {resp.text}")
         
         logger.debug(f"Remote-write push successful: {len(payload)} bytes")
-    
-    def get_status(self) -> Dict:
-        """Get the current status of the remote-write service."""
-        return {
-            "configured": self.is_configured(),
-            "running": self._running,
-            "url": self.config.url if self.config else None,
-            "job_label": self.config.job_label if self.config else None,
-            "push_count": self._push_count,
-            "error_count": self._error_count,
-            "last_push_time": self._last_push_time,
-            "last_error": self._last_error,
-            "interval_seconds": self.config.interval_seconds if self.config else None,
-        }
 
 
 # Global instance

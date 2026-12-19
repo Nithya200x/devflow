@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
+from sqlalchemy.exc import SQLAlchemyError
 
 from extensions import db
 from models import RenderDeployment, VercelDeployment, User
@@ -15,6 +16,17 @@ class DeploymentProviderSyncService:
     def __init__(self):
         pass
     
+    def _rollback_session(self):
+        """Safely rollback and remove the database session."""
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        try:
+            db.session.remove()
+        except Exception:
+            pass
+    
     def sync_user_deployments(self, username: str, provider: str = "all",
                               limit: int = 20) -> Dict[str, Any]:
         """
@@ -28,25 +40,30 @@ class DeploymentProviderSyncService:
         Returns:
             Dict with sync results
         """
-        user = User.query.filter_by(username=username).first()
-        if not user:
-            return {"synced": 0, "errors": 0, "error": "User not found"}
-        
-        results = {"synced": 0, "errors": 0, "providers": {}}
-        
-        if provider in ("all", "render"):
-            render_result = self._sync_render_deployments(user, limit)
-            results["synced"] += render_result["synced"]
-            results["errors"] += render_result["errors"]
-            results["providers"]["render"] = render_result
-        
-        if provider in ("all", "vercel"):
-            vercel_result = self._sync_vercel_deployments(user, limit)
-            results["synced"] += vercel_result["synced"]
-            results["errors"] += vercel_result["errors"]
-            results["providers"]["vercel"] = vercel_result
-        
-        return results
+        try:
+            user = User.query.filter_by(username=username).first()
+            if not user:
+                return {"synced": 0, "errors": 0, "error": "User not found"}
+            
+            results = {"synced": 0, "errors": 0, "providers": {}}
+            
+            if provider in ("all", "render"):
+                render_result = self._sync_render_deployments(user, limit)
+                results["synced"] += render_result["synced"]
+                results["errors"] += render_result["errors"]
+                results["providers"]["render"] = render_result
+            
+            if provider in ("all", "vercel"):
+                vercel_result = self._sync_vercel_deployments(user, limit)
+                results["synced"] += vercel_result["synced"]
+                results["errors"] += vercel_result["errors"]
+                results["providers"]["vercel"] = vercel_result
+            
+            return results
+        except SQLAlchemyError as e:
+            logger.error(f"Database error in sync_user_deployments: {e}")
+            self._rollback_session()
+            return {"synced": 0, "errors": 1, "error": "Database error"}
     
     def _sync_render_deployments(self, user: User, limit: int) -> Dict[str, Any]:
         """Sync Render deployments."""
@@ -72,13 +89,19 @@ class DeploymentProviderSyncService:
                 except Exception as e:
                     logger.warning(f"Failed to upsert Render deploy {deploy.get('id')}: {e}")
                     errors += 1
+                    self._rollback_session()
             
             return {"synced": synced, "errors": errors}
             
         except RenderServiceError as e:
             return {"synced": 0, "errors": 1, "error": str(e)}
+        except SQLAlchemyError as e:
+            logger.error(f"Database error in _sync_render_deployments: {e}")
+            self._rollback_session()
+            return {"synced": 0, "errors": 1, "error": "Database error"}
         except Exception as e:
             logger.error(f"Render sync failed: {e}")
+            self._rollback_session()
             return {"synced": 0, "errors": 1, "error": str(e)}
     
     def _sync_vercel_deployments(self, user: User, limit: int) -> Dict[str, Any]:
@@ -105,13 +128,19 @@ class DeploymentProviderSyncService:
                 except Exception as e:
                     logger.warning(f"Failed to upsert Vercel deployment {deploy.get('id')}: {e}")
                     errors += 1
+                    self._rollback_session()
             
             return {"synced": synced, "errors": errors}
             
         except VercelServiceError as e:
             return {"synced": 0, "errors": 1, "error": str(e)}
+        except SQLAlchemyError as e:
+            logger.error(f"Database error in _sync_vercel_deployments: {e}")
+            self._rollback_session()
+            return {"synced": 0, "errors": 1, "error": "Database error"}
         except Exception as e:
             logger.error(f"Vercel sync failed: {e}")
+            self._rollback_session()
             return {"synced": 0, "errors": 1, "error": str(e)}
     
     def _upsert_render_deployment(self, deploy: Dict, synced_by: str) -> bool:
@@ -162,21 +191,26 @@ class DeploymentProviderSyncService:
             synced_by=synced_by,
         )
         
-        if existing:
-            existing.status = render_obj.status
-            existing.updated_at = render_obj.updated_at
-            existing.started_at = render_obj.started_at
-            existing.finished_at = render_obj.finished_at
-            existing.deploy_url = render_obj.deploy_url
-            existing.dashboard_url = render_obj.dashboard_url
-            existing.synced_at = datetime.now(timezone.utc)
-            existing.synced_by = synced_by
-            db.session.commit()
-            return True
-        else:
-            db.session.add(render_obj)
-            db.session.commit()
-            return True
+        try:
+            if existing:
+                existing.status = render_obj.status
+                existing.updated_at = render_obj.updated_at
+                existing.started_at = render_obj.started_at
+                existing.finished_at = render_obj.finished_at
+                existing.deploy_url = render_obj.deploy_url
+                existing.dashboard_url = render_obj.dashboard_url
+                existing.synced_at = datetime.now(timezone.utc)
+                existing.synced_by = synced_by
+                db.session.commit()
+                return True
+            else:
+                db.session.add(render_obj)
+                db.session.commit()
+                return True
+        except SQLAlchemyError as e:
+            logger.error(f"Database error upserting Render deployment {deploy_id}: {e}")
+            self._rollback_session()
+            return False
     
     def _upsert_vercel_deployment(self, deploy: Dict, synced_by: str) -> bool:
         """Insert or update a Vercel deployment."""
@@ -243,91 +277,101 @@ class DeploymentProviderSyncService:
             synced_by=synced_by,
         )
         
-        if existing:
-            existing.status = vercel_obj.status
-            existing.updated_at = vercel_obj.updated_at
-            existing.ready_at = vercel_obj.ready_at
-            existing.url = vercel_obj.url
-            existing.inspector_url = vercel_obj.inspector_url
-            existing.synced_at = datetime.now(timezone.utc)
-            existing.synced_by = synced_by
-            db.session.commit()
-            return True
-        else:
-            db.session.add(vercel_obj)
-            db.session.commit()
-            return True
+        try:
+            if existing:
+                existing.status = vercel_obj.status
+                existing.updated_at = vercel_obj.updated_at
+                existing.ready_at = vercel_obj.ready_at
+                existing.url = vercel_obj.url
+                existing.inspector_url = vercel_obj.inspector_url
+                existing.synced_at = datetime.now(timezone.utc)
+                existing.synced_by = synced_by
+                db.session.commit()
+                return True
+            else:
+                db.session.add(vercel_obj)
+                db.session.commit()
+                return True
+        except SQLAlchemyError as e:
+            logger.error(f"Database error upserting Vercel deployment {deployment_id}: {e}")
+            self._rollback_session()
+            return False
     
     def get_all_deployments(self, username: str, filters: Dict = None,
                             limit: int = 50, offset: int = 0) -> Dict[str, Any]:
         """Get all deployments (GitHub Actions, Render, Vercel, Kubernetes, Simulated) for a user."""
-        user = User.query.filter_by(username=username).first()
-        if not user:
-            return {"deployments": [], "total": 0, "error": "User not found"}
-        
-        # Get connected project repo full names
-        from models import ConnectedProject
-        projects = ConnectedProject.query.filter_by(connected_by=username, status="active").all()
-        repo_full_names = [p.full_name for p in projects]
-        
-        all_deployments = []
-        
-        # GitHub Actions workflow runs
-        if not filters or filters.get("provider") in (None, "all", "github_actions"):
-            from models import GitHubWorkflowRun
-            query = GitHubWorkflowRun.query
-            if repo_full_names:
-                query = query.filter(GitHubWorkflowRun.repo_full_name.in_(repo_full_names))
+        try:
+            user = User.query.filter_by(username=username).first()
+            if not user:
+                return {"deployments": [], "total": 0, "error": "User not found"}
             
-            if filters:
-                if filters.get("repo"):
-                    query = query.filter(GitHubWorkflowRun.repo_full_name == filters["repo"])
-                if filters.get("status"):
-                    query = query.filter(GitHubWorkflowRun.status == filters["status"])
-                if filters.get("conclusion"):
-                    query = query.filter(GitHubWorkflowRun.conclusion == filters["conclusion"])
-                if filters.get("branch"):
-                    query = query.filter(GitHubWorkflowRun.branch == filters["branch"])
+            # Get connected project repo full names
+            from models import ConnectedProject
+            projects = ConnectedProject.query.filter_by(connected_by=username, status="active").all()
+            repo_full_names = [p.full_name for p in projects]
             
-            runs = query.order_by(GitHubWorkflowRun.created_at.desc()).offset(offset).limit(limit).all()
-            for run in runs:
-                all_deployments.append(self._github_run_to_deployment_dict(run))
-        
-        # Render deployments
-        if not filters or filters.get("provider") in (None, "all", "render"):
-            query = RenderDeployment.query.filter_by(synced_by=username)
-            if filters:
-                if filters.get("status"):
-                    query = query.filter(RenderDeployment.status == filters["status"])
-                if filters.get("branch"):
-                    query = query.filter(RenderDeployment.branch == filters["branch"])
+            all_deployments = []
             
-            deployments = query.order_by(RenderDeployment.created_at.desc()).offset(offset).limit(limit).all()
-            for dep in deployments:
-                all_deployments.append(self._render_deployment_to_dict(dep))
-        
-        # Vercel deployments
-        if not filters or filters.get("provider") in (None, "all", "vercel"):
-            query = VercelDeployment.query.filter_by(synced_by=username)
-            if filters:
-                if filters.get("status"):
-                    query = query.filter(VercelDeployment.status == filters["status"])
-                if filters.get("branch"):
-                    query = query.filter(VercelDeployment.branch == filters["branch"])
+            # GitHub Actions workflow runs
+            if not filters or filters.get("provider") in (None, "all", "github_actions"):
+                from models import GitHubWorkflowRun
+                query = GitHubWorkflowRun.query
+                if repo_full_names:
+                    query = query.filter(GitHubWorkflowRun.repo_full_name.in_(repo_full_names))
+                
+                if filters:
+                    if filters.get("repo"):
+                        query = query.filter(GitHubWorkflowRun.repo_full_name == filters["repo"])
+                    if filters.get("status"):
+                        query = query.filter(GitHubWorkflowRun.status == filters["status"])
+                    if filters.get("conclusion"):
+                        query = query.filter(GitHubWorkflowRun.conclusion == filters["conclusion"])
+                    if filters.get("branch"):
+                        query = query.filter(GitHubWorkflowRun.branch == filters["branch"])
+                
+                runs = query.order_by(GitHubWorkflowRun.created_at.desc()).offset(offset).limit(limit).all()
+                for run in runs:
+                    all_deployments.append(self._github_run_to_deployment_dict(run))
             
-            deployments = query.order_by(VercelDeployment.created_at.desc()).offset(offset).limit(limit).all()
-            for dep in deployments:
-                all_deployments.append(self._vercel_deployment_to_dict(dep))
-        
-        # Sort all by created_at descending
-        all_deployments.sort(key=lambda x: x.get("created_at", ""), reverse=True)
-        
-        return {
-            "deployments": all_deployments[:limit],
-            "total": len(all_deployments),
-            "limit": limit,
-            "offset": offset,
-        }
+            # Render deployments
+            if not filters or filters.get("provider") in (None, "all", "render"):
+                query = RenderDeployment.query.filter_by(synced_by=username)
+                if filters:
+                    if filters.get("status"):
+                        query = query.filter(RenderDeployment.status == filters["status"])
+                    if filters.get("branch"):
+                        query = query.filter(RenderDeployment.branch == filters["branch"])
+                
+                deployments = query.order_by(RenderDeployment.created_at.desc()).offset(offset).limit(limit).all()
+                for dep in deployments:
+                    all_deployments.append(self._render_deployment_to_dict(dep))
+            
+            # Vercel deployments
+            if not filters or filters.get("provider") in (None, "all", "vercel"):
+                query = VercelDeployment.query.filter_by(synced_by=username)
+                if filters:
+                    if filters.get("status"):
+                        query = query.filter(VercelDeployment.status == filters["status"])
+                    if filters.get("branch"):
+                        query = query.filter(VercelDeployment.branch == filters["branch"])
+                
+                deployments = query.order_by(VercelDeployment.created_at.desc()).offset(offset).limit(limit).all()
+                for dep in deployments:
+                    all_deployments.append(self._vercel_deployment_to_dict(dep))
+            
+            # Sort all by created_at descending
+            all_deployments.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+            
+            return {
+                "deployments": all_deployments[:limit],
+                "total": len(all_deployments),
+                "limit": limit,
+                "offset": offset,
+            }
+        except SQLAlchemyError as e:
+            logger.error(f"Database error in get_all_deployments: {e}")
+            self._rollback_session()
+            return {"deployments": [], "total": 0, "error": "Database error"}
     
     def _github_run_to_deployment_dict(self, run) -> Dict:
         return {

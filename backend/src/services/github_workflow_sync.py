@@ -1,6 +1,7 @@
 import logging
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
+from sqlalchemy.exc import SQLAlchemyError
 
 from extensions import db
 from models import GitHubWorkflowRun, User, ConnectedProject
@@ -23,39 +24,57 @@ class GitHubWorkflowSyncService:
         
         Returns dict with stats: synced, errors, repos_processed
         """
-        user = User.query.filter_by(username=username).first()
-        if not user or not user.github_token:
-            return {"synced": 0, "errors": 0, "repos_processed": 0, "error": "User not found or no GitHub token"}
-        
-        # Get connected projects for this user
-        projects = ConnectedProject.query.filter_by(connected_by=username, status="active").all()
-        if not projects:
-            return {"synced": 0, "errors": 0, "repos_processed": 0, "message": "No connected repositories"}
-        
-        auth = PATGitHubAuth(user.github_token)
-        gh = GitHubService(auth)
-        
-        total_synced = 0
-        total_errors = 0
-        repos_processed = 0
-        
-        for project in projects:
-            try:
-                synced = self._sync_repo_workflows(
-                    gh, project.github_owner, project.github_repo, 
-                    per_repo, since_days, username
-                )
-                total_synced += synced
-                repos_processed += 1
-            except Exception as e:
-                logger.error(f"Failed to sync workflows for {project.github_owner}/{project.github_repo}: {e}")
-                total_errors += 1
-        
-        return {
-            "synced": total_synced,
-            "errors": total_errors,
-            "repos_processed": repos_processed,
-        }
+        try:
+            user = User.query.filter_by(username=username).first()
+            if not user or not user.github_token:
+                return {"synced": 0, "errors": 0, "repos_processed": 0, "error": "User not found or no GitHub token"}
+            
+            # Get connected projects for this user
+            projects = ConnectedProject.query.filter_by(connected_by=username, status="active").all()
+            if not projects:
+                return {"synced": 0, "errors": 0, "repos_processed": 0, "message": "No connected repositories"}
+            
+            auth = PATGitHubAuth(user.github_token)
+            gh = GitHubService(auth)
+            
+            total_synced = 0
+            total_errors = 0
+            repos_processed = 0
+            
+            for project in projects:
+                try:
+                    synced = self._sync_repo_workflows(
+                        gh, project.github_owner, project.github_repo, 
+                        per_repo, since_days, username
+                    )
+                    total_synced += synced
+                    repos_processed += 1
+                except Exception as e:
+                    logger.error(f"Failed to sync workflows for {project.github_owner}/{project.github_repo}: {e}")
+                    total_errors += 1
+                    # Ensure session is clean for next iteration
+                    self._rollback_session()
+            
+            return {
+                "synced": total_synced,
+                "errors": total_errors,
+                "repos_processed": repos_processed,
+            }
+        except SQLAlchemyError as e:
+            logger.error(f"Database error in sync_user_workflows: {e}")
+            self._rollback_session()
+            return {"synced": 0, "errors": 1, "repos_processed": 0, "error": "Database error"}
+    
+    def _rollback_session(self):
+        """Safely rollback and remove the database session."""
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        try:
+            db.session.remove()
+        except Exception:
+            pass
     
     def _sync_repo_workflows(self, gh: GitHubService, owner: str, repo: str,
                              per_repo: int, since_days: int, synced_by: str) -> int:
@@ -75,6 +94,7 @@ class GitHubWorkflowSyncService:
                     synced_count += 1
             except Exception as e:
                 logger.warning(f"Failed to upsert workflow run {run_data.get('id')}: {e}")
+                self._rollback_session()
         
         return synced_count
     
@@ -129,82 +149,92 @@ class GitHubWorkflowSyncService:
             synced_by=synced_by,
         )
         
-        if existing:
-            # Update existing
-            existing.run_number = run_obj.run_number
-            existing.run_attempt = run_obj.run_attempt
-            existing.workflow_name = run_obj.workflow_name
-            existing.workflow_id = run_obj.workflow_id
-            existing.commit_sha = run_obj.commit_sha
-            existing.commit_message = run_obj.commit_message
-            existing.branch = run_obj.branch
-            existing.status = run_obj.status
-            existing.conclusion = run_obj.conclusion
-            existing.actor_login = run_obj.actor_login
-            existing.actor_avatar_url = run_obj.actor_avatar_url
-            existing.updated_at = run_obj.updated_at
-            existing.run_started_at = run_obj.run_started_at
-            existing.completed_at = run_obj.completed_at
-            existing.html_url = run_obj.html_url
-            existing.jobs_url = run_obj.jobs_url
-            existing.logs_url = run_obj.logs_url
-            existing.synced_at = datetime.now(timezone.utc)
-            existing.synced_by = synced_by
-            db.session.commit()
-            return True
-        else:
-            # Insert new
-            db.session.add(run_obj)
-            db.session.commit()
-            return True
+        try:
+            if existing:
+                # Update existing
+                existing.run_number = run_obj.run_number
+                existing.run_attempt = run_obj.run_attempt
+                existing.workflow_name = run_obj.workflow_name
+                existing.workflow_id = run_obj.workflow_id
+                existing.commit_sha = run_obj.commit_sha
+                existing.commit_message = run_obj.commit_message
+                existing.branch = run_obj.branch
+                existing.status = run_obj.status
+                existing.conclusion = run_obj.conclusion
+                existing.actor_login = run_obj.actor_login
+                existing.actor_avatar_url = run_obj.actor_avatar_url
+                existing.updated_at = run_obj.updated_at
+                existing.run_started_at = run_obj.run_started_at
+                existing.completed_at = run_obj.completed_at
+                existing.html_url = run_obj.html_url
+                existing.jobs_url = run_obj.jobs_url
+                existing.logs_url = run_obj.logs_url
+                existing.synced_at = datetime.now(timezone.utc)
+                existing.synced_by = synced_by
+                db.session.commit()
+                return True
+            else:
+                # Insert new
+                db.session.add(run_obj)
+                db.session.commit()
+                return True
+        except SQLAlchemyError as e:
+            logger.error(f"Database error upserting workflow run {run_id}: {e}")
+            self._rollback_session()
+            return False
     
     def get_workflow_runs(self, username: str, filters: Dict = None, 
                           limit: int = 50, offset: int = 0) -> Dict[str, Any]:
         """Get workflow runs for a user's connected repositories."""
-        user = User.query.filter_by(username=username).first()
-        if not user:
-            return {"runs": [], "total": 0, "error": "User not found"}
-        
-        # Get connected project repo full names
-        projects = ConnectedProject.query.filter_by(connected_by=username, status="active").all()
-        repo_full_names = [p.full_name for p in projects]
-        
-        if not repo_full_names:
-            return {"runs": [], "total": 0}
-        
-        query = GitHubWorkflowRun.query.filter(
-            GitHubWorkflowRun.repo_full_name.in_(repo_full_names)
-        )
-        
-        # Apply filters
-        if filters:
-            if filters.get("repo"):
-                query = query.filter(GitHubWorkflowRun.repo_full_name == filters["repo"])
-            if filters.get("status"):
-                query = query.filter(GitHubWorkflowRun.status == filters["status"])
-            if filters.get("conclusion"):
-                query = query.filter(GitHubWorkflowRun.conclusion == filters["conclusion"])
-            if filters.get("branch"):
-                query = query.filter(GitHubWorkflowRun.branch == filters["branch"])
-            if filters.get("provider"):
-                query = query.filter(GitHubWorkflowRun.provider == filters["provider"])
-            if filters.get("since"):
-                try:
-                    since_dt = datetime.fromisoformat(filters["since"].replace("Z", "+00:00"))
-                    query = query.filter(GitHubWorkflowRun.created_at >= since_dt)
-                except Exception:
-                    pass
-        
-        total = query.count()
-        
-        runs = query.order_by(GitHubWorkflowRun.created_at.desc()).offset(offset).limit(limit).all()
-        
-        return {
-            "runs": [self._run_to_dict(r) for r in runs],
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-        }
+        try:
+            user = User.query.filter_by(username=username).first()
+            if not user:
+                return {"runs": [], "total": 0, "error": "User not found"}
+            
+            # Get connected project repo full names
+            projects = ConnectedProject.query.filter_by(connected_by=username, status="active").all()
+            repo_full_names = [p.full_name for p in projects]
+            
+            if not repo_full_names:
+                return {"runs": [], "total": 0}
+            
+            query = GitHubWorkflowRun.query.filter(
+                GitHubWorkflowRun.repo_full_name.in_(repo_full_names)
+            )
+            
+            # Apply filters
+            if filters:
+                if filters.get("repo"):
+                    query = query.filter(GitHubWorkflowRun.repo_full_name == filters["repo"])
+                if filters.get("status"):
+                    query = query.filter(GitHubWorkflowRun.status == filters["status"])
+                if filters.get("conclusion"):
+                    query = query.filter(GitHubWorkflowRun.conclusion == filters["conclusion"])
+                if filters.get("branch"):
+                    query = query.filter(GitHubWorkflowRun.branch == filters["branch"])
+                if filters.get("provider"):
+                    query = query.filter(GitHubWorkflowRun.provider == filters["provider"])
+                if filters.get("since"):
+                    try:
+                        since_dt = datetime.fromisoformat(filters["since"].replace("Z", "+00:00"))
+                        query = query.filter(GitHubWorkflowRun.created_at >= since_dt)
+                    except Exception:
+                        pass
+            
+            total = query.count()
+            
+            runs = query.order_by(GitHubWorkflowRun.created_at.desc()).offset(offset).limit(limit).all()
+            
+            return {
+                "runs": [self._run_to_dict(r) for r in runs],
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+            }
+        except SQLAlchemyError as e:
+            logger.error(f"Database error in get_workflow_runs: {e}")
+            self._rollback_session()
+            return {"runs": [], "total": 0, "error": "Database error"}
     
     def _run_to_dict(self, run: GitHubWorkflowRun) -> Dict:
         return {
@@ -246,28 +276,33 @@ class GitHubWorkflowSyncService:
     
     def get_repos_for_user(self, username: str) -> List[Dict]:
         """Get list of repositories with workflow runs for a user."""
-        user = User.query.filter_by(username=username).first()
-        if not user:
-            return []
-        
-        projects = ConnectedProject.query.filter_by(connected_by=username, status="active").all()
-        
-        repos = []
-        for p in projects:
-            # Get workflow count
-            count = GitHubWorkflowRun.query.filter_by(
-                repo_owner=p.github_owner,
-                repo_name=p.github_repo
-            ).count()
+        try:
+            user = User.query.filter_by(username=username).first()
+            if not user:
+                return []
             
-            repos.append({
-                "owner": p.github_owner,
-                "name": p.github_repo,
-                "full_name": p.full_name,
-                "workflow_count": count,
-            })
-        
-        return repos
+            projects = ConnectedProject.query.filter_by(connected_by=username, status="active").all()
+            
+            repos = []
+            for p in projects:
+                # Get workflow count
+                count = GitHubWorkflowRun.query.filter_by(
+                    repo_owner=p.github_owner,
+                    repo_name=p.github_repo
+                ).count()
+                
+                repos.append({
+                    "owner": p.github_owner,
+                    "name": p.github_repo,
+                    "full_name": p.full_name,
+                    "workflow_count": count,
+                })
+            
+            return repos
+        except SQLAlchemyError as e:
+            logger.error(f"Database error in get_repos_for_user: {e}")
+            self._rollback_session()
+            return []
 
 
 # Global instance
