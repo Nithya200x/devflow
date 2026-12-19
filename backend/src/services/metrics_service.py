@@ -5,8 +5,6 @@ from collections import deque
 from threading import Lock
 from prometheus_client import REGISTRY
 
-from utils.metrics import request_count, request_duration, error_count, active_requests
-
 
 _request_ring = deque(maxlen=20)  # 5 minutes * 4 samples per minute (every 15s)
 _ring_lock = Lock()
