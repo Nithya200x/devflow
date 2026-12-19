@@ -15,26 +15,62 @@ class AlertmanagerServiceError(Exception):
 class AlertmanagerService:
     def __init__(self):
         self._base_url = os.getenv("ALERTMANAGER_URL", "").rstrip("/")
+        self._grafana_url = os.getenv("GRAFANA_URL", "").rstrip("/")
+        self._grafana_api_key = os.getenv("GRAFANA_API_KEY", "")
+        self._grafana_user = os.getenv("GRAFANA_USER")
+        self._grafana_pass = os.getenv("GRAFANA_PASSWORD")
+        self._provider = os.getenv("ALERTMANAGER_PROVIDER", "").lower()  # "grafana" or "standalone"
         self._connected = False
         self._session: Optional[requests.Session] = None
         self._seen_fingerprints: set = set()
         self._max_seen = 10000
         self._alert_history: List[Dict[str, Any]] = []
         self._max_history = 500
+        self._use_grafana_am = self._detect_grafana_alertmanager()
+
+    def _detect_grafana_alertmanager(self) -> bool:
+        """Detect if we should use Grafana Cloud Alertmanager."""
+        # Explicit provider setting takes precedence
+        if self._provider == "grafana":
+            return True
+        if self._provider == "standalone":
+            return False
+        # Auto-detect: if GRAFANA_URL is set and ALERTMANAGER_URL is not explicitly set (or points to Grafana)
+        if self._grafana_url and (not self._base_url or "grafana" in self._base_url.lower()):
+            return True
+        return False
+
+    def _get_am_base_url(self) -> str:
+        """Get the Alertmanager base URL based on provider."""
+        if self._use_grafana_am and self._grafana_url:
+            # Grafana Cloud Alertmanager endpoint
+            return f"{self._grafana_url}/api/alertmanager/grafana"
+        return self._base_url
+
+    def _configure_session(self, session: requests.Session):
+        """Configure session with appropriate authentication."""
+        session.headers.update({"Accept": "application/json"})
+        if self._use_grafana_am:
+            if self._grafana_api_key:
+                session.headers.update({"Authorization": f"Bearer {self._grafana_api_key}"})
+            elif self._grafana_user and self._grafana_pass:
+                from requests.auth import HTTPBasicAuth
+                session.auth = HTTPBasicAuth(self._grafana_user, self._grafana_pass)
 
     def connect(self) -> bool:
-        if not self._base_url:
-            logger.warning("ALERTMANAGER_URL not set")
+        am_url = self._get_am_base_url()
+        if not am_url:
+            logger.warning("No Alertmanager URL configured (set ALERTMANAGER_URL or GRAFANA_URL)")
             self._connected = False
             return False
         try:
             self._session = requests.Session()
-            self._session.headers.update({"Accept": "application/json"})
+            self._configure_session(self._session)
 
-            resp = self._session.get(f"{self._base_url}/api/v2/status", timeout=10)
+            resp = self._session.get(f"{am_url}/api/v2/status", timeout=10)
             if resp.status_code == 200:
                 self._connected = True
-                logger.info(f"Alertmanager connected: {self._base_url}")
+                logger.info(f"Alertmanager connected ({'Grafana Cloud' if self._use_grafana_am else 'standalone'}): {am_url}")
                 return True
             logger.warning(f"Alertmanager status check failed: HTTP {resp.status_code}")
             self._connected = False
@@ -54,28 +90,36 @@ class AlertmanagerService:
 
     def health_check(self) -> Dict[str, Any]:
         from utils.environment import make_service_status, get_environment_display
-        if not self._base_url:
-            logger.info("Alertmanager health: ALERTMANAGER_URL not set, returning NOT_CONFIGURED")
+        am_url = self._get_am_base_url()
+        if not am_url:
+            logger.info("Alertmanager health: no URL configured, returning NOT_CONFIGURED")
             base = make_service_status(False, "Alertmanager", status_override="not_configured")
-            base.update({"connected": False, "latency_ms": 0})
+            base.update({"connected": False, "latency_ms": 0, "provider": "none"})
             return base
         try:
             start = time.time()
-            resp = requests.get(f"{self._base_url}/api/v2/status", timeout=5)
+            # Create a temporary session for health check
+            session = requests.Session()
+            self._configure_session(session)
+            resp = session.get(f"{am_url}/api/v2/status", timeout=5)
             elapsed = (time.time() - start) * 1000
             if resp.status_code == 200:
                 logger.info("Alertmanager health: connected, environment=%s", get_environment_display())
                 base = make_service_status(True, "Alertmanager")
-                base.update({"connected": True, "latency_ms": round(elapsed, 2)})
+                base.update({
+                    "connected": True,
+                    "latency_ms": round(elapsed, 2),
+                    "provider": "grafana_cloud" if self._use_grafana_am else "standalone"
+                })
                 return base
             logger.info("Alertmanager health: HTTP %s, environment=%s", resp.status_code, get_environment_display())
             base = make_service_status(False, "Alertmanager", error=f"HTTP {resp.status_code}")
-            base.update({"connected": False, "latency_ms": round(elapsed, 2)})
+            base.update({"connected": False, "latency_ms": round(elapsed, 2), "provider": "grafana_cloud" if self._use_grafana_am else "standalone"})
             return base
         except requests.RequestException as e:
             logger.info("Alertmanager health: error='%s', environment=%s", e, get_environment_display())
             base = make_service_status(False, "Alertmanager", error=str(e))
-            base.update({"connected": False, "latency_ms": 0})
+            base.update({"connected": False, "latency_ms": 0, "provider": "grafana_cloud" if self._use_grafana_am else "standalone"})
             return base
 
     def get_alerts(self, silenced: bool = False, inhibited: bool = False) -> List[Dict[str, Any]]:
@@ -88,7 +132,8 @@ class AlertmanagerService:
                 params["silenced"] = "true"
             if inhibited:
                 params["inhibited"] = "true"
-            resp = self._session.get(f"{self._base_url}/api/v2/alerts", params=params, timeout=10)
+            am_url = self._get_am_base_url()
+            resp = self._session.get(f"{am_url}/api/v2/alerts", params=params, timeout=10)
             resp.raise_for_status()
             return resp.json()
         except requests.RequestException as e:
@@ -100,7 +145,8 @@ class AlertmanagerService:
         if not self._connected or not self._session:
             return []
         try:
-            resp = self._session.get(f"{self._base_url}/api/v2/alerts/groups", timeout=10)
+            am_url = self._get_am_base_url()
+            resp = self._session.get(f"{am_url}/api/v2/alerts/groups", timeout=10)
             resp.raise_for_status()
             return resp.json()
         except requests.RequestException as e:
@@ -112,7 +158,8 @@ class AlertmanagerService:
         if not self._connected or not self._session:
             return []
         try:
-            resp = self._session.get(f"{self._base_url}/api/v2/silences", timeout=10)
+            am_url = self._get_am_base_url()
+            resp = self._session.get(f"{am_url}/api/v2/silences", timeout=10)
             resp.raise_for_status()
             return resp.json()
         except requests.RequestException as e:
@@ -216,7 +263,8 @@ class AlertmanagerService:
                 "comment": comment or f"Created by {created_by}",
                 "created_by": created_by,
             }
-            resp = self._session.post(f"{self._base_url}/api/v2/silences", json=payload, timeout=10)
+            am_url = self._get_am_base_url()
+            resp = self._session.post(f"{am_url}/api/v2/silences", json=payload, timeout=10)
             resp.raise_for_status()
             return resp.json()
         except requests.RequestException as e:
@@ -228,7 +276,8 @@ class AlertmanagerService:
         if not self._connected or not self._session:
             return False
         try:
-            resp = self._session.delete(f"{self._base_url}/api/v2/silence/{silence_id}", timeout=10)
+            am_url = self._get_am_base_url()
+            resp = self._session.delete(f"{am_url}/api/v2/silence/{silence_id}", timeout=10)
             resp.raise_for_status()
             return True
         except requests.RequestException as e:
