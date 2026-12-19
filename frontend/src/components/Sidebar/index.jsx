@@ -1,9 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  FiLayout, FiBox, FiGitBranch, FiGithub, FiServer, FiAlertTriangle,
-  FiActivity, FiCpu, FiBarChart2, FiShield, FiLogOut,
-  FiLayers, FiTerminal, FiMonitor, FiClock, FiTrendingUp, FiTool,
-  FiBell, FiSend, FiCompass, FiGrid, FiDatabase, FiSettings,
+  FiLayout, FiGitBranch, FiTerminal, FiAlertTriangle, FiActivity,
+  FiBarChart2, FiTrendingUp, FiSend, FiTool, FiLayers, FiShield, FiLogOut,
 } from 'react-icons/fi';
 import { useAuth } from '../../hooks/useAuth';
 import { getInitials } from '../../utils/helpers';
@@ -37,19 +35,7 @@ const NAV_SECTIONS = [
   {
     label: 'Observability',
     items: [
-      { path: '/observability', label: 'Overview', icon: FiBarChart2 },
-      { path: '/observability/metrics', label: 'Metrics', icon: FiCpu },
-      { path: '/observability/live', label: 'Live', icon: FiMonitor },
-      { path: '/observability/dashboards', label: 'Dashboards', icon: FiGrid },
-      { path: '/observability/alerts', label: 'Alerts', icon: FiBell },
-    ],
-  },
-  {
-    label: 'Infrastructure',
-    items: [
-      { path: '/infrastructure', label: 'Overview', icon: FiServer },
-      { path: '/infrastructure/kubernetes', label: 'Kubernetes', icon: FiDatabase },
-      { path: '/infrastructure/docker', label: 'Docker', icon: FiBox },
+      { path: '/observability', label: 'Observability', icon: FiBarChart2 },
     ],
   },
   {
@@ -74,8 +60,8 @@ export function Sidebar() {
   const { user, logout } = useAuth();
 
   const isActive = (path) => {
-    if (['/', '/repositories', '/deployments', '/incidents', '/ai-analysis', 
-         '/observability', '/infrastructure', '/analytics', '/notifications', 
+    if (['/', '/repositories', '/deployments', '/incidents', '/ai-analysis',
+         '/observability', '/analytics', '/notifications',
          '/diagnostics', '/architecture'].includes(path)) {
       return location.pathname === path ? 'active' : '';
     }

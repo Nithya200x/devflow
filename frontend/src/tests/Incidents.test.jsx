@@ -1,7 +1,7 @@
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
-import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach } from 'vitest';
 import Incidents from '../pages/Incidents/index.jsx';
 import * as orchestrationService from '../services/orchestrationService';
 import { ToastProvider } from '../components/Notifications/ToastContainer';

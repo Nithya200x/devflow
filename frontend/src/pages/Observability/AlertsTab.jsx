@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { FiRefreshCw, FiExternalLink, FiBarChart2, FiSlash, FiXCircle, FiCheckCircle, FiArrowLeft } from 'react-icons/fi';
+import { FiRefreshCw, FiExternalLink, FiBarChart2, FiSlash, FiXCircle, FiCheckCircle, FiFileText, FiAlertTriangle } from 'react-icons/fi';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { EmptyState } from '../../components/Common/EmptyState';
@@ -104,7 +104,35 @@ function SilenceForm({ onCreated }) {
   );
 }
 
-export function AlertsTab({ amHealth, alerts: alertsProp, stats: statsProp }) {
+function AlertmanagerNotConfigured() {
+  return (
+    <div className="glass-panel" style={{ textAlign: 'center', padding: '3rem' }}>
+      <FiAlertTriangle size={48} style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }} />
+      <h3 style={{ marginBottom: '0.5rem' }}>Alertmanager Not Connected</h3>
+      <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', maxWidth: '500px', marginLeft: 'auto', marginRight: 'auto' }}>
+        Alertmanager is not configured. To enable alerts, set <code>ALERTMANAGER_URL</code> in your backend <code>.env</code> file.
+      </p>
+      <div style={{ textAlign: 'left', maxWidth: '500px', margin: '0 auto 1.5rem', padding: '1rem', background: 'rgba(0,0,0,0.2)', borderRadius: '6px', fontSize: '0.8rem' }}>
+        <strong>Quick setup:</strong>
+        <ol style={{ margin: '0.5rem 0 0 1.2rem', lineHeight: '1.8', color: 'var(--text-secondary)' }}>
+          <li>Add <code>ALERTMANAGER_URL=http://alertmanager:9093</code> to backend <code>.env</code></li>
+          <li>Optionally add <code>ALERTMANAGER_WEBHOOK_SECRET</code> for webhook verification</li>
+          <li>Restart the backend</li>
+        </ol>
+      </div>
+      <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+        <a href="/docs/OBSERVABILITY.md" target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-sm">
+          <FiFileText size={14} /> View Observability Docs
+        </a>
+        <a href="https://prometheus.io/docs/alerting/latest/alertmanager/" target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm">
+          <FiExternalLink size={14} /> Alertmanager Docs
+        </a>
+      </div>
+    </div>
+  );
+}
+
+export function AlertsTab({ amHealth }) {
   const [alerts, setAlerts] = useState([]);
   const [silences, setSilences] = useState([]);
   const [history, setHistory] = useState([]);
@@ -127,6 +155,15 @@ export function AlertsTab({ amHealth, alerts: alertsProp, stats: statsProp }) {
         alertmanagerService.getAlertHistory({ limit: 50 }),
         alertmanagerService.getAlertStats(),
       ]);
+      
+      // Check if all critical requests failed
+      const allFailed = [alertsData, silencesData, historyData, statsData].every(r => r.status === 'rejected');
+      
+      if (allFailed) {
+        const firstError = [alertsData, silencesData, historyData, statsData].find(r => r.status === 'rejected');
+        throw firstError?.reason || new Error('All requests failed');
+      }
+      
       setAlerts(alertsData.status === 'fulfilled' ? (alertsData.value.alerts || []) : []);
       setSilences(silencesData.status === 'fulfilled' ? (silencesData.value.silences || []) : []);
       setHistory(historyData.status === 'fulfilled' ? (historyData.value.alerts || []) : []);
@@ -241,16 +278,19 @@ export function AlertsTab({ amHealth, alerts: alertsProp, stats: statsProp }) {
   const firingCount = alerts.filter(a => a.status === 'firing' || a.status === 'active').length;
   const resolvedCount = alerts.filter(a => a.status === 'resolved').length;
 
+  // Show not configured state if Alertmanager is not connected
   if (!amHealth || !['healthy', 'connected', 'configured'].includes(amHealth?.status)) {
-    return (
-      <div className="glass-panel" style={{ textAlign: 'center', padding: '3rem' }}>
-        <FiAlertTriangle size={48} style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }} />
-        <h3 style={{ marginBottom: '0.5rem' }}>Alertmanager Not Connected</h3>
-        <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
-          Configure ALERTMANAGER_URL and ALERTMANAGER_WEBHOOK_SECRET in .env to view alerts.
-        </p>
-      </div>
-    );
+    return <AlertmanagerNotConfigured />;
+  }
+
+  // Show network error if there was an error fetching data
+  if (error) {
+    return <NetworkError error={error} onRetry={fetchData} />;
+  }
+
+  // Show loading spinner while fetching
+  if (loading) {
+    return <LoadingSpinner />;
   }
 
   return (

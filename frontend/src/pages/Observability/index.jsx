@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FiBarChart2, FiAlertTriangle, FiActivity, FiPieChart, FiCpu, FiHardDrive, FiLayers, FiMonitor, FiDatabase, FiServer } from 'react-icons/fi';
+import { FiBarChart2, FiAlertTriangle, FiActivity, FiPieChart, FiMonitor, FiCpu, FiHardDrive, FiLayers } from 'react-icons/fi';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { StatusBadge } from '../../components/Common/StatusBadge';
@@ -12,6 +12,7 @@ import { MetricsTab } from './MetricsTab';
 import { LiveTab } from './LiveTab';
 import { DashboardsTab } from './DashboardsTab';
 import { AlertsTab } from './AlertsTab';
+import { ErrorBoundary } from '../../components/Common/ErrorBoundary';
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: FiBarChart2 },
@@ -20,6 +21,27 @@ const TABS = [
   { key: 'dashboards', label: 'Dashboards', icon: FiPieChart },
   { key: 'alerts', label: 'Alerts', icon: FiAlertTriangle },
 ];
+
+function HealthStrip({ promHealth, grafanaHealth, amHealth }) {
+  const services = [
+    { name: 'Prometheus', health: promHealth, icon: FiActivity },
+    { name: 'Grafana', health: grafanaHealth, icon: FiPieChart },
+    { name: 'Alertmanager', health: amHealth, icon: FiAlertTriangle },
+  ];
+  return (
+    <div className="grid-cards" style={{ marginBottom: '1.5rem', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+      {services.map(s => (
+        <div key={s.name} className="glass-panel" style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <s.icon size={18} style={{ color: getStatusColor(s.health?.status) }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{s.name}</div>
+            <StatusBadge status={s.health?.status || 'not_configured'} className="card-badge" style={{ fontSize: '0.65rem' }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function Observability() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -58,10 +80,10 @@ export default function Observability() {
 
   useEffect(() => { (async () => { await fetchData(); })(); }, [fetchData]);
 
+  const firingAlerts = alerts.filter(a => a.alertstate === 'firing' || a.status === 'firing');
+
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;
-
-  const firingAlerts = alerts.filter(a => a.alertstate === 'firing' || a.status === 'firing');
 
   return (
     <div>
@@ -84,6 +106,8 @@ export default function Observability() {
           ))}
         </div>
       </div>
+
+      <HealthStrip promHealth={promHealth} grafanaHealth={grafanaHealth} amHealth={amHealth} />
 
       {activeTab === 'overview' && (
         <>
@@ -192,10 +216,53 @@ export default function Observability() {
         </>
       )}
 
-      {activeTab === 'metrics' && <MetricsTab promHealth={promHealth} />}
-      {activeTab === 'live' && <LiveTab promHealth={promHealth} />}
-      {activeTab === 'dashboards' && <DashboardsTab grafanaHealth={grafanaHealth} />}
-      {activeTab === 'alerts' && <AlertsTab amHealth={amHealth} alerts={alerts} stats={stats} />}
+      {activeTab === 'metrics' && (
+        <ErrorBoundary fallback={(err, retry) => (
+          <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+            <h3 style={{ marginBottom: '0.5rem' }}>Metrics tab failed to load</h3>
+            <p style={{ fontSize: '0.85rem', marginBottom: '1rem' }}>{err?.message || 'An unexpected error occurred'}</p>
+            <button className="btn btn-primary btn-sm" onClick={retry}>Retry</button>
+          </div>
+        )}>
+          <MetricsTab promHealth={promHealth} />
+        </ErrorBoundary>
+      )}
+
+      {activeTab === 'live' && (
+        <ErrorBoundary fallback={(err, retry) => (
+          <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+            <h3 style={{ marginBottom: '0.5rem' }}>Live tab failed to load</h3>
+            <p style={{ fontSize: '0.85rem', marginBottom: '1rem' }}>{err?.message || 'An unexpected error occurred'}</p>
+            <button className="btn btn-primary btn-sm" onClick={retry}>Retry</button>
+          </div>
+        )}>
+          <LiveTab promHealth={promHealth} />
+        </ErrorBoundary>
+      )}
+
+      {activeTab === 'dashboards' && (
+        <ErrorBoundary fallback={(err, retry) => (
+          <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+            <h3 style={{ marginBottom: '0.5rem' }}>Dashboards tab failed to load</h3>
+            <p style={{ fontSize: '0.85rem', marginBottom: '1rem' }}>{err?.message || 'An unexpected error occurred'}</p>
+            <button className="btn btn-primary btn-sm" onClick={retry}>Retry</button>
+          </div>
+        )}>
+          <DashboardsTab grafanaHealth={grafanaHealth} />
+        </ErrorBoundary>
+      )}
+
+      {activeTab === 'alerts' && (
+        <ErrorBoundary fallback={(err, retry) => (
+          <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+            <h3 style={{ marginBottom: '0.5rem' }}>Alerts tab failed to load</h3>
+            <p style={{ fontSize: '0.85rem', marginBottom: '1rem' }}>{err?.message || 'An unexpected error occurred'}</p>
+            <button className="btn btn-primary btn-sm" onClick={retry}>Retry</button>
+          </div>
+        )}>
+          <AlertsTab amHealth={amHealth} alerts={alerts} stats={stats} />
+        </ErrorBoundary>
+      )}
     </div>
   );
 }

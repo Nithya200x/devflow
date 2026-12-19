@@ -4,7 +4,7 @@ import {
   FiGitBranch, FiStar, FiCode, FiExternalLink, FiCpu, FiServer,
   FiBox, FiActivity, FiAlertTriangle, FiCheckCircle, FiX, FiArrowUp,
   FiTerminal, FiBarChart2, FiClock, FiUser,
-  FiRefreshCw, FiGithub, FiGlobe, FiPlus
+  FiRefreshCw, FiGithub, FiGlobe, FiPlus, FiInfo
 } from 'react-icons/fi';
 import * as projectService from '../../services/projectService';
 import * as deploymentService from '../../services/deploymentService';
@@ -549,23 +549,30 @@ function PipelineTab({ overview }) {
 function InfrastructureTab({ overview, onDeploy, deploying }) {
   const k8s = overview.kubernetes || {};
   const pods = k8s.pods || [];
+  const docker = overview.docker || {};
+  const containers = docker.containers || [];
+  const [showK8sGuide, setShowK8sGuide] = useState(false);
+  const [showDockerGuide, setShowDockerGuide] = useState(false);
+
+  const isK8sConnected = overview.kubernetes?.connected && overview.kubernetes?.deployment;
+  const isDockerConnected = overview.docker?.connected && containers.length > 0;
+
   return (
     <div className="page-enter">
-      <div className="glass-panel">
-        <h3 style={{ fontSize: '0.95rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <FiServer /> Kubernetes
-        </h3>
-        {!overview.kubernetes?.connected || !overview.kubernetes?.deployment ? (
-          <div className="empty-state" style={{ padding: '1.5rem' }}>
-            <FiServer size={24} />
-            <h3>No Kubernetes deployment linked</h3>
-            <p>Deploy this repository to create a Kubernetes deployment</p>
-            <button className="btn btn-primary" style={{ marginTop: '0.75rem' }} onClick={onDeploy} disabled={deploying}>
-              <FiArrowUp size={14} style={{ marginRight: '0.35rem' }} />
-              {deploying ? 'Deploying…' : 'Deploy Repository'}
+      {/* Kubernetes Section */}
+      <div className="glass-panel" style={{ marginBottom: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+          <h3 style={{ fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <FiServer /> Kubernetes
+          </h3>
+          {!isK8sConnected && (
+            <button className="btn btn-ghost btn-sm" onClick={() => setShowK8sGuide(!showK8sGuide)}>
+              <FiInfo size={12} /> {showK8sGuide ? 'Hide' : 'Show'} Setup Guide
             </button>
-          </div>
-        ) : k8s.namespace ? (
+          )}
+        </div>
+
+        {isK8sConnected && k8s.namespace ? (
           <>
             <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
               <div><span className="deploy-info-label">Namespace</span><div className="deploy-info-value">{k8s.namespace}</div></div>
@@ -603,9 +610,128 @@ function InfrastructureTab({ overview, onDeploy, deploying }) {
         ) : (
           <div className="empty-state" style={{ padding: '1.5rem' }}>
             <FiServer size={24} />
-            <h3>Kubernetes not configured</h3>
-            <p>Connect Kubernetes to enable infrastructure monitoring</p>
+            <h3>Kubernetes Not Connected</h3>
+            <p>Connect Kubernetes to view pods, deployments, and infrastructure metrics</p>
+            {showK8sGuide && (
+              <details style={{ marginTop: '1rem', textAlign: 'left', fontSize: '0.8rem' }}>
+                <summary style={{ cursor: 'pointer', color: 'var(--accent-color)', marginBottom: '0.5rem' }}>
+                  Kubernetes Setup Guide
+                </summary>
+                <ol style={{ lineHeight: '1.8', color: 'var(--text-secondary)' }}>
+                  <li>Ensure <code>kubectl</code> is configured with cluster access</li>
+                  <li>Deploy the DevFlow Alloy agent to your cluster (see <a href="/docs/INFRASTRUCTURE.md" target="_blank" rel="noopener noreferrer">docs</a>)</li>
+                  <li>Configure <code>KUBERNETES_SERVICE_ACCOUNT</code> or <code>KUBECONFIG</code> in backend <code>.env</code></li>
+                  <li>Restart backend - Kubernetes will auto-connect</li>
+                </ol>
+              </details>
+            )}
+            {!showK8sGuide && !deploying && (
+              <button className="btn btn-primary" style={{ marginTop: '0.75rem' }} onClick={onDeploy} disabled={deploying}>
+                <FiArrowUp size={14} style={{ marginRight: '0.35rem' }} />
+                {deploying ? 'Deploying…' : 'Deploy Repository'}
+              </button>
+            )}
           </div>
+        )}
+
+        {showK8sGuide && isK8sConnected && (
+          <details style={{ marginTop: '1rem', textAlign: 'left', fontSize: '0.8rem' }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--accent-color)', marginBottom: '0.5rem' }}>
+              Kubernetes Setup Guide
+            </summary>
+            <ol style={{ lineHeight: '1.8', color: 'var(--text-secondary)' }}>
+              <li>Ensure <code>kubectl</code> is configured with cluster access</li>
+              <li>Deploy the DevFlow Alloy agent to your cluster (see <a href="/docs/INFRASTRUCTURE.md" target="_blank" rel="noopener noreferrer">docs</a>)</li>
+              <li>Configure <code>KUBERNETES_SERVICE_ACCOUNT</code> or <code>KUBECONFIG</code> in backend <code>.env</code></li>
+              <li>Restart backend - Kubernetes will auto-connect</li>
+            </ol>
+          </details>
+        )}
+      </div>
+
+      {/* Docker Section */}
+      <div className="glass-panel">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+          <h3 style={{ fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <FiBox /> Docker
+          </h3>
+          {!isDockerConnected && (
+            <button className="btn btn-ghost btn-sm" onClick={() => setShowDockerGuide(!showDockerGuide)}>
+              <FiInfo size={12} /> {showDockerGuide ? 'Hide' : 'Show'} Setup Guide
+            </button>
+          )}
+        </div>
+
+        {isDockerConnected ? (
+          <>
+            <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+              <div><span className="deploy-info-label">Host</span><div className="deploy-info-value">{docker.host || 'local'}</div></div>
+              <div><span className="deploy-info-label">Containers</span><div className="deploy-info-value">{containers.length}</div></div>
+              <div><span className="deploy-info-label">Running</span><div className="deploy-info-value">{containers.filter(c => c.state === 'running').length}</div></div>
+            </div>
+            {containers.length > 0 && (
+              <div className="table-container">
+                <table>
+                  <thead><tr><th>Container</th><th>Image</th><th>Status</th><th>Ports</th></tr></thead>
+                  <tbody>
+                    {containers.slice(0, 10).map((c, i) => (
+                      <tr key={c.id || i}>
+                        <td style={{ fontWeight: 600, fontFamily: 'var(--mono-font)', fontSize: '0.8rem' }}>{(c.names?.[0] || c.id || '').slice(0, 30)}</td>
+                        <td style={{ fontFamily: 'var(--mono-font)', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{(c.image || '').slice(0, 40)}</td>
+                        <td>
+                          <span className={`badge ${c.state === 'running' ? 'success' : c.state === 'exited' ? 'danger' : 'warning'}`}>
+                            {c.state}
+                          </span>
+                        </td>
+                        <td style={{ fontFamily: 'var(--mono-font)', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          {(c.ports || []).map(p => `${p.private_port}->${p.public_port}`).join(', ') || '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {containers.length === 0 && (
+              <div className="repo-meta-item" style={{ justifyContent: 'center', padding: '0.5rem' }}>
+                <FiClock size={14} style={{ color: 'var(--text-muted)' }} />
+                <span style={{ color: 'var(--text-secondary)' }}>Docker connected, no containers running</span>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="empty-state" style={{ padding: '1.5rem' }}>
+            <FiBox size={24} />
+            <h3>Docker Not Connected</h3>
+            <p>Connect Docker to view containers, images, and resource usage</p>
+            {showDockerGuide && (
+              <details style={{ marginTop: '1rem', textAlign: 'left', fontSize: '0.8rem' }}>
+                <summary style={{ cursor: 'pointer', color: 'var(--accent-color)', marginBottom: '0.5rem' }}>
+                  Docker Setup Guide
+                </summary>
+                <ol style={{ lineHeight: '1.8', color: 'var(--text-secondary)' }}>
+                  <li>Ensure Docker daemon is running and accessible</li>
+                  <li>Configure <code>DOCKER_HOST</code> (e.g., <code>unix:///var/run/docker.sock</code> or <code>tcp://host:2376</code>) in backend <code>.env</code></li>
+                  <li>For remote Docker, configure TLS certs: <code>DOCKER_CERT_PATH</code></li>
+                  <li>Restart backend - Docker will auto-connect</li>
+                </ol>
+              </details>
+            )}
+          </div>
+        )}
+
+        {showDockerGuide && isDockerConnected && (
+          <details style={{ marginTop: '1rem', textAlign: 'left', fontSize: '0.8rem' }}>
+            <summary style={{ cursor: 'pointer', color: 'var(--accent-color)', marginBottom: '0.5rem' }}>
+              Docker Setup Guide
+            </summary>
+            <ol style={{ lineHeight: '1.8', color: 'var(--text-secondary)' }}>
+              <li>Ensure Docker daemon is running and accessible</li>
+              <li>Configure <code>DOCKER_HOST</code> (e.g., <code>unix:///var/run/docker.sock</code> or <code>tcp://host:2376</code>) in backend <code>.env</code></li>
+              <li>For remote Docker, configure TLS certs: <code>DOCKER_CERT_PATH</code></li>
+              <li>Restart backend - Docker will auto-connect</li>
+            </ol>
+          </details>
         )}
       </div>
     </div>

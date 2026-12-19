@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { FiPieChart, FiExternalLink, FiRefreshCw, FiGrid, FiList, FiSearch } from 'react-icons/fi';
+import { FiPieChart, FiExternalLink, FiGrid, FiList, FiSearch } from 'react-icons/fi';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { EmptyState } from '../../components/Common/EmptyState';
