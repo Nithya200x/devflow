@@ -90,8 +90,7 @@ class PrometheusIncidentDetector:
         ps = prometheus_service
         if not ps._base_url:
             return
-        ps._ensure_connected()
-        if not ps.connected:
+        if not ps.connect():
             logger.debug("Prometheus not connected, skipping detector check")
             return
 
