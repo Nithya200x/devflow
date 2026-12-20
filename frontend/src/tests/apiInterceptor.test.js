@@ -1,68 +1,78 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  requestInterceptor,
+  responseInterceptor,
+  responseErrorInterceptor,
+} from '../services/api';
 
-let reqInterceptor;
-let resInterceptor;
-let resErrorInterceptor;
-const axiosRequest = vi.fn();
+const header = (headers, name) => (headers.get ? headers.get(name) : headers[name]);
 
-vi.mock('axios', () => {
-  const instance = {
-    interceptors: {
-      request: { use: (fn) => { reqInterceptor = fn; } },
-      response: { use: (ok, err) => { resInterceptor = ok; resErrorInterceptor = err; } },
-    },
-  };
-  return {
-    default: { create: () => instance, request: (...args) => axiosRequest(...args) },
-    __esModule: true,
-  };
-});
+describe('api request interceptor configuration', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
 
-const api = await import('../services/api');
-const { clearCache } = api;
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
-const httpResponse = (data, url, method = 'get') => ({
-  data,
-  status: 200,
-  statusText: 'OK',
-  config: { url, method },
-});
+  it('preserves method, URL, data and timeout and adds the auth header', () => {
+    localStorage.setItem('token', 'tok-1');
+    const config = {
+      method: 'post',
+      url: '/auth/login',
+      data: { username: 'alice', password: 'secret123' },
+      timeout: 60000,
+      headers: { 'X-Custom': 'yes' },
+    };
+    const result = requestInterceptor(config);
+    expect(result).toBe(config);
+    expect(result.method).toBe('post');
+    expect(result.url).toBe('/auth/login');
+    expect(result.data).toEqual({ username: 'alice', password: 'secret123' });
+    expect(result.timeout).toBe(60000);
+    expect(header(result.headers, 'Authorization')).toBe('Bearer tok-1');
+    expect(header(result.headers, 'X-Custom')).toBe('yes');
+  });
 
-beforeEach(() => {
-  clearCache();
-  axiosRequest.mockReset();
-  localStorage.clear();
-  expect(reqInterceptor).toBeTypeOf('function');
-  expect(resInterceptor).toBeTypeOf('function');
-  expect(resErrorInterceptor).toBeTypeOf('function');
-});
+  it('defaults a missing method to GET', () => {
+    const result = requestInterceptor({ url: '/x', headers: {} });
+    expect(result.method).toBe('get');
+  });
 
-describe('api interceptor error handling', () => {
-  it('continues without an auth header when localStorage is unavailable', async () => {
+  it('does not add an auth header when localStorage is unavailable', () => {
     const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
     });
-    axiosRequest.mockResolvedValue(httpResponse({ ok: true }, '/auth/login', 'post'));
-    const config = { url: '/auth/login', method: 'post', headers: {} };
-
-    const response = await reqInterceptor(config);
-
-    expect(response.status).toBe(200);
-    expect(axiosRequest).toHaveBeenCalledTimes(1);
-    expect(axiosRequest.mock.calls[0][0].headers.Authorization).toBeUndefined();
+    const result = requestInterceptor({ method: 'get', url: '/x', headers: {} });
+    expect(header(result.headers, 'Authorization')).toBeUndefined();
     getItem.mockRestore();
   });
 
-  it('passes a 200 response through the response interceptor unchanged', () => {
-    const response = httpResponse({ access_token: 't', user: {} }, '/auth/login', 'post');
-    expect(resInterceptor(response)).toBe(response);
+  it('rejects missing URL, non-string method and non-string URL with a clear diagnostic', async () => {
+    await expect(requestInterceptor({ method: 'get', headers: {} })).rejects.toMatchObject({
+      code: 'ERR_INVALID_REQUEST_CONFIG',
+      message: expect.stringContaining('URL'),
+    });
+    await expect(requestInterceptor({ url: '/x', method: 123, headers: {} })).rejects.toMatchObject({
+      code: 'ERR_INVALID_REQUEST_CONFIG',
+      message: expect.stringContaining('method'),
+    });
+    await expect(requestInterceptor({ url: 42, method: 'get', headers: {} })).rejects.toMatchObject({
+      code: 'ERR_INVALID_REQUEST_CONFIG',
+      message: expect.stringContaining('URL'),
+    });
   });
 
-  it('propagates a 500 through the error interceptor without clearing auth', async () => {
-    localStorage.setItem('token', 'keep-me');
-    const error = { response: { status: 500, data: {} }, config: { url: '/auth/login', method: 'post' } };
+  it('passes a 200 through the response interceptor', () => {
+    const response = { data: { ok: true }, status: 200, statusText: 'OK', headers: {}, config: { method: 'get', url: '/x' } };
+    expect(responseInterceptor(response)).toBe(response);
+  });
 
-    await expect(resErrorInterceptor(error)).rejects.toBe(error);
+  it('passes a 500 through the error interceptor without clearing auth', async () => {
+    localStorage.setItem('token', 'keep-me');
+    const error = { response: { status: 500, data: {} }, config: { method: 'get', url: '/x' } };
+    await expect(responseErrorInterceptor(error)).rejects.toBe(error);
     expect(localStorage.getItem('token')).toBe('keep-me');
   });
 
@@ -70,10 +80,9 @@ describe('api interceptor error handling', () => {
     localStorage.setItem('token', 'keep-me');
     const error = {
       response: { status: 401, data: { error_code: 'GITHUB_TOKEN_INVALID' } },
-      config: { url: '/github/status', method: 'get' },
+      config: { method: 'get', url: '/github/status' },
     };
-
-    await expect(resErrorInterceptor(error)).rejects.toBe(error);
+    await expect(responseErrorInterceptor(error)).rejects.toBe(error);
     expect(localStorage.getItem('token')).toBe('keep-me');
   });
 });
