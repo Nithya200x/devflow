@@ -95,6 +95,14 @@ const RepoListItem = memo(({ p, onClick }) => (
 ));
 RepoListItem.displayName = 'RepoListItem';
 
+const HEALTHY_STATUSES = new Set(['healthy', 'connected', 'configured', 'available', 'ok', 'up', 'operational']);
+
+const normalizeHealth = (value) => {
+  if (!value) return 'not_configured';
+  const v = String(value).toLowerCase();
+  return HEALTHY_STATUSES.has(v) ? 'healthy' : v;
+};
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -143,12 +151,12 @@ export default function Dashboard() {
 
       setServiceHealth({
         github: ghHealth?.connected ? 'healthy' : 'not_configured',
-        docker: dockerHealth?.status || 'not_configured',
-        kubernetes: k8sHealth?.status || 'not_configured',
-        prometheus: promHealth?.status || 'not_configured',
-        grafana: grafanaHealth?.status || 'not_configured',
-        alertmanager: amHealth?.status || 'not_configured',
-        groq: aiResult?.status || 'not_configured',
+        docker: normalizeHealth(dockerHealth?.status),
+        kubernetes: normalizeHealth(k8sHealth?.status),
+        prometheus: normalizeHealth(promHealth?.status),
+        grafana: normalizeHealth(grafanaHealth?.status),
+        alertmanager: normalizeHealth(amHealth?.status),
+        groq: normalizeHealth(aiResult?.status),
       });
 
       setError(null);
@@ -168,7 +176,7 @@ export default function Dashboard() {
   const connectedRepos = ghStatus?.connected_repos || projects.length;
   const aiFixes = analyses.length;
 
-  const healthyCount = Object.values(serviceHealth).filter(s => ['healthy', 'connected', 'configured'].includes(s)).length;
+  const healthyCount = Object.values(serviceHealth).filter(s => HEALTHY_STATUSES.has(String(s).toLowerCase())).length;
 
   const recentIncidents = incidents.slice(0, 5);
   const recentAnalyses = analyses.slice(0, 3);

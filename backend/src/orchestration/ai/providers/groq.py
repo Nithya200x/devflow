@@ -15,7 +15,6 @@ RATE_LIMIT_BACKOFFS = [5, 15, 30]
 
 FALLBACK_MODELS = [
     "llama-3.1-8b-instant",
-    "llama-3.3-70b-versatile",
     "llama-3.1-70b-versatile",
     "mixtral-8x7b-32768",
 ]
@@ -88,10 +87,15 @@ class GroqProvider(AIProvider):
                     logger.warning("Groq model %s not found (404); attempting fallback", self._model)
                     if self._try_fallback_model(headers, payload, t):
                         return payload.get("_fallback_result")
+                    logger.error("All Groq fallback models failed for model %s", self._model)
                     return None
 
                 if resp.status_code == 401:
                     logger.error("Groq API key is invalid or unauthorized")
+                    return None
+
+                if resp.status_code == 403:
+                    logger.error("Groq API key lacks access or credits are exhausted (403)")
                     return None
 
                 if resp.status_code == 429:

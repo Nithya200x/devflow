@@ -58,7 +58,7 @@ export default function PullRequests() {
             <button key={s} className={`btn ${filter === s ? 'btn-primary' : ''}`}
               style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
               onClick={() => setFilter(s)}>
-              {s.charAt(0).toUpperCase() + s.slice(1)}
+              {s ? s.charAt(0).toUpperCase() + s.slice(1) : s}
             </button>
           ))}
         </div>

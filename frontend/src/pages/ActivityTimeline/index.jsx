@@ -49,6 +49,7 @@ const EVENT_COLORS = {
 };
 
 function formatEventName(name) {
+  if (typeof name !== 'string' || !name) return 'Unknown Event';
   return name.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 }
 

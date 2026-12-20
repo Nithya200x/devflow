@@ -63,7 +63,7 @@ export default function EvidenceViewer() {
             <div key={source} className="glass-panel">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
                 <FiFileText size={20} style={{ color: 'var(--accent-color)' }} />
-                <h3 style={{ margin: 0 }}>{source.charAt(0).toUpperCase() + source.slice(1)} Evidence</h3>
+                <h3 style={{ margin: 0 }}>{typeof source === 'string' && source ? source.charAt(0).toUpperCase() + source.slice(1) : 'Evidence'} Evidence</h3>
                 <span className="badge neutral">{items.length} item{items.length > 1 ? 's' : ''}</span>
               </div>
 

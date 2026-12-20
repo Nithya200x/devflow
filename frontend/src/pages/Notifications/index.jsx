@@ -200,7 +200,7 @@ export default function Notifications() {
                   onChange={(e) => updateDraft(p.provider_name, 'min_severity', e.target.value)}
                 >
                   {SEVERITIES.map((sev) => (
-                    <option key={sev} value={sev}>{sev.charAt(0).toUpperCase() + sev.slice(1)}</option>
+                    <option key={sev} value={sev}>{sev ? sev.charAt(0).toUpperCase() + sev.slice(1) : sev}</option>
                   ))}
                 </select>
               </div>

@@ -142,6 +142,43 @@ def test_ai_providers_mocked_and_factory():
         assert res["root_cause"] == "Memory leak"
 
 
+def test_groq_fallback_excludes_unavailable_model():
+    from orchestration.ai.providers.groq import FALLBACK_MODELS
+    assert "llama-3.3-70b-versatile" not in FALLBACK_MODELS, "unavailable model still in fallbacks"
+    assert "llama-3.1-8b-instant" in FALLBACK_MODELS
+
+
+def test_groq_403_returns_none():
+    from orchestration.ai.providers.groq import GroqProvider
+    resp = MagicMock(status_code=403)
+    resp.raise_for_status = MagicMock()
+    with patch("orchestration.ai.providers.groq.requests.post", return_value=resp):
+        assert GroqProvider(api_key="k").analyze("analyze this") is None
+
+
+def test_groq_falls_back_on_404():
+    from orchestration.ai.providers.groq import GroqProvider
+    fake_json = {"summary": "OOM", "root_cause": "Memory leak", "confidence": 0.9}
+    ok_resp = MagicMock(status_code=200)
+    ok_resp.json.return_value = {"choices": [{"message": {"content": json.dumps(fake_json)}}]}
+    ok_resp.raise_for_status = MagicMock()
+    not_found = MagicMock(status_code=404)
+    not_found.raise_for_status = MagicMock()
+    calls = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append(json.get("model"))
+        if json.get("model") == "llama-3.3-70b-versatile":
+            return not_found  # primary model returns 404
+        return ok_resp  # fallback returns 200
+
+    with patch("orchestration.ai.providers.groq.requests.post", side_effect=fake_post):
+        res = GroqProvider(api_key="k", model="llama-3.3-70b-versatile").analyze("analyze this")
+        assert res is not None
+        assert res["root_cause"] == "Memory leak"
+        assert "llama-3.1-8b-instant" in calls
+
+
 def test_ai_service_falls_back_to_heuristic_when_no_provider():
     app = create_app(testing=True)
     with app.app_context():
