@@ -30,7 +30,7 @@ groups:
           description: "Error rate is {{ $value }} req/s (5xx responses). Investigate backend logs."
 
       - alert: DevFlowServiceDown
-        expr: up{job="devflow-backend"} == 0
+        expr: devflow_backend_heartbeat_seconds < time() - 120
         for: 15s
         labels:
           severity: critical

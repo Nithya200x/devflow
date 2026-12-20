@@ -8,6 +8,7 @@ Covers Task 2:
 - No overlapping push cycles
 - Permanent 4xx handling preserved
 """
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -152,3 +153,116 @@ def test_get_status_includes_diagnostics():
         assert key in status, status
     assert status["interval_seconds"] == 30
     assert status["max_backoff_seconds"] == 120
+
+
+# ---------------------------------------------------------------------------
+# Remote-write environment variable precedence (critical: never use read
+# endpoint PROMETHEUS_URL as the remote-write POST endpoint).
+# ---------------------------------------------------------------------------
+
+def _env(**kwargs):
+    """Context manager temporarily setting env vars."""
+    import os
+    saved = {k: os.environ.get(k) for k in kwargs}
+    for k, v in kwargs.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+_env = contextmanager(_env)
+
+
+def test_write_env_takes_precedence_over_read_endpoint():
+    """When both read (PROMETHEUS_URL) and write (PROMETHEUS_REMOTE_WRITE_URL)
+    are configured, the write endpoint wins and the read endpoint is never used
+    for remote-write POST."""
+    with _env(
+        PROMETHEUS_URL="https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom",
+        PROMETHEUS_USERNAME="readuser",
+        PROMETHEUS_PASSWORD="readpass",
+        PROMETHEUS_REMOTE_WRITE_URL="https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom/push",
+        PROMETHEUS_REMOTE_WRITE_USER="writeuser",
+        PROMETHEUS_REMOTE_WRITE_PASSWORD="writepass",
+    ):
+        svc = RemoteWriteService()
+        assert svc.is_configured()
+        assert svc.config.url == "https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom/push"
+        assert svc.config.username == "writeuser"
+        assert svc.config.password == "writepass"
+
+
+def test_read_endpoint_alone_is_not_remote_write_configured():
+    """Only PROMETHEUS_URL (read endpoint /api/prom) configured must NOT be
+    used as the remote-write endpoint. Remote-write should be unconfigured."""
+    with _env(
+        PROMETHEUS_URL="https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom",
+        PROMETHEUS_USERNAME="readuser",
+        PROMETHEUS_PASSWORD="readpass",
+        PROMETHEUS_REMOTE_WRITE_URL=None,
+        PROMETHEUS_REMOTE_WRITE_USER=None,
+        PROMETHEUS_REMOTE_WRITE_PASSWORD=None,
+        GRAFANA_CLOUD_PROMETHEUS_URL=None,
+        GRAFANA_CLOUD_PROMETHEUS_USER=None,
+        GRAFANA_CLOUD_PROMETHEUS_PASS=None,
+    ):
+        svc = RemoteWriteService()
+        assert not svc.is_configured(), "read endpoint must not be used for remote-write"
+
+
+def test_grafana_cloud_remote_write_url_supported():
+    """GRAFANA_CLOUD_PROMETHEUS_URL/USER/PASS are supported write endpoints."""
+    with _env(
+        GRAFANA_CLOUD_PROMETHEUS_URL="https://prometheus-prod-43.grafana.net/api/prom/push",
+        GRAFANA_CLOUD_PROMETHEUS_USER="guser",
+        GRAFANA_CLOUD_PROMETHEUS_PASS="gpass",
+    ):
+        svc = RemoteWriteService()
+        assert svc.is_configured()
+        assert svc.config.url == "https://prometheus-prod-43.grafana.net/api/prom/push"
+
+
+def test_no_api_v1_write_appended_to_push_endpoint():
+    """A valid /api/prom/push URL must never have /api/v1/write appended."""
+    with _env(
+        PROMETHEUS_REMOTE_WRITE_URL="https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom/push",
+        PROMETHEUS_REMOTE_WRITE_USER="u",
+        PROMETHEUS_REMOTE_WRITE_PASS="p",
+    ):
+        svc = RemoteWriteService()
+        assert svc.config.url.endswith("/api/prom/push")
+        assert "/api/v1/write" not in svc.config.url
+
+
+def test_trailing_slash_stripped_only():
+    """Only a trailing slash is stripped; nothing else is appended."""
+    with _env(
+        PROMETHEUS_REMOTE_WRITE_URL="https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom/push/",
+        PROMETHEUS_REMOTE_WRITE_USER="u",
+        PROMETHEUS_REMOTE_WRITE_PASS="p",
+    ):
+        svc = RemoteWriteService()
+        assert svc.config.url == "https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom/push"
+
+
+def test_not_configured_when_no_write_env():
+    """With no remote-write env vars at all, service is not configured."""
+    with _env(
+        PROMETHEUS_REMOTE_WRITE_URL=None,
+        PROMETHEUS_REMOTE_WRITE_USER=None,
+        PROMETHEUS_REMOTE_WRITE_PASSWORD=None,
+        GRAFANA_CLOUD_PROMETHEUS_URL=None,
+        GRAFANA_CLOUD_PROMETHEUS_USER=None,
+        GRAFANA_CLOUD_PROMETHEUS_PASS=None,
+    ):
+        svc = RemoteWriteService()
+        assert not svc.is_configured()

@@ -34,7 +34,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "up{job=\"devflow-backend\"}",
+          "expr": "devflow_backend_heartbeat_seconds",
           "instant": true,
           "legendFormat": "{{instance}}"
         }

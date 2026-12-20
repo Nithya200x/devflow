@@ -236,7 +236,7 @@
       },
       "targets": [
         {
-          "expr": "up{job=\"devflow-backend\"}",
+          "expr": "devflow_backend_heartbeat_seconds",
           "legendFormat": "Backend Up",
           "refId": "A"
         }

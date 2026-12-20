@@ -21,8 +21,8 @@ data:
           "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
           "targets": [
             {
-              "expr": "sum(up{job=~\".*devflow.*\"})",
-              "legendFormat": "up"
+              "expr": "sum(devflow_http_requests_total)",
+              "legendFormat": "requests"
             }
           ]
         },

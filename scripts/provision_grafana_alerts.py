@@ -37,7 +37,7 @@ DEVFLOW_ALERT_RULES = [
                 "relativeTimeRange": {"from": 600, "to": 0},  # 10 minutes
                 "datasourceUid": "${DS_PROMETHEUS}",
                 "model": {
-                    "expr": 'up{job="devflow-backend"} == 0',
+                    "expr": 'devflow_backend_heartbeat_seconds < time() - 120',
                     "intervalMs": 1000,
                     "maxDataPoints": 43200,
                     "refId": "A",

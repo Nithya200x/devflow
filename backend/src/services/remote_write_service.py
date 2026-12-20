@@ -198,33 +198,35 @@ class RemoteWriteService:
         - GRAFANA_CLOUD_PROMETHEUS_URL/USER/PASS (Grafana Cloud specific)
         - PROMETHEUS_REMOTE_WRITE_URL/USER/PASS (generic Prometheus remote-write)
         """
-        # Try Grafana Cloud specific vars first, then the codebase-standard
-        # PROMETHEUS_URL/USERNAME/PASSWORD (matching render.yaml and
-        # services/prometheus_service.py), then PROMETHEUS_REMOTE_WRITE_* as
-        # an alias. The configured URL value is never modified.
+        # Explicit remote-write configuration takes precedence. PROMETHEUS_URL
+        # (and PROMETHEUS_USERNAME/PASSWORD) are read/query endpoint credentials
+        # used by prometheus_service.py -- they must NOT be used as the
+        # remote-write POST endpoint (read endpoint is /api/prom, write is
+        # /api/prom/push). Never append anything to a valid /api/prom/push URL.
         url = (
-            os.getenv("GRAFANA_CLOUD_PROMETHEUS_URL", "")
-            or os.getenv("PROMETHEUS_URL", "")
-            or os.getenv("PROMETHEUS_REMOTE_WRITE_URL", "")
+            os.getenv("PROMETHEUS_REMOTE_WRITE_URL", "")
+            or os.getenv("GRAFANA_CLOUD_PROMETHEUS_URL", "")
         ).rstrip("/")
         username = (
-            os.getenv("GRAFANA_CLOUD_PROMETHEUS_USER", "")
-            or os.getenv("PROMETHEUS_USERNAME", "")
+            os.getenv("PROMETHEUS_REMOTE_WRITE_USERNAME", "")
             or os.getenv("PROMETHEUS_REMOTE_WRITE_USER", "")
+            or os.getenv("GRAFANA_CLOUD_PROMETHEUS_USER", "")
+            or os.getenv("GRAFANA_CLOUD_PROMETHEUS_USERNAME", "")
         )
         password = (
-            os.getenv("GRAFANA_CLOUD_PROMETHEUS_PASS", "")
-            or os.getenv("PROMETHEUS_PASSWORD", "")
+            os.getenv("PROMETHEUS_REMOTE_WRITE_PASSWORD", "")
             or os.getenv("PROMETHEUS_REMOTE_WRITE_PASS", "")
+            or os.getenv("GRAFANA_CLOUD_PROMETHEUS_PASS", "")
+            or os.getenv("GRAFANA_CLOUD_PROMETHEUS_PASSWORD", "")
         )
 
         job_label = os.getenv("PROMETHEUS_JOB_LABEL", "devflow-backend")
 
         if not url or not username or not password:
             logger.info(
-                "Remote-write not configured (missing PROMETHEUS_URL/"
-                "PROMETHEUS_USERNAME/PROMETHEUS_PASSWORD or "
-                "GRAFANA_CLOUD_PROMETHEUS_*/PROMETHEUS_REMOTE_WRITE_*)")
+                "Remote-write not configured (missing "
+                "PROMETHEUS_REMOTE_WRITE_URL/USER/PASS or "
+                "GRAFANA_CLOUD_PROMETHEUS_URL/USER/PASS)")
             return None
             
         return RemoteWriteConfig(
