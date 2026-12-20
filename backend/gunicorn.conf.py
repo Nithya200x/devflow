@@ -23,8 +23,9 @@ capture_output = True
 enable_stdio_inheritance = True
 
 
-def post_worker_init(server, worker):
-    server.log.info(
+def post_worker_init(worker):
+    """Log worker initialization (Gunicorn 21.2.0 arity: 1 -> worker only)."""
+    worker.log.info(
         "Gunicorn worker initialized pid=%s worker=%s registry=%s",
         os.getpid(),
         worker.pid,
