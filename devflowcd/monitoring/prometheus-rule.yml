@@ -18,6 +18,14 @@ spec:
           annotations:
             summary: DevFlow health endpoint is down
             description: Prometheus has not been able to scrape DevFlow for more than 2 minutes.
+        - alert: DevFlowHeartbeatMissing
+          expr: absent(devflow_backend_heartbeat_seconds{job="devflow-backend"})
+          for: 30s
+          labels:
+            severity: critical
+          annotations:
+            summary: DevFlow heartbeat metric is missing
+            description: The devflow_backend_heartbeat_seconds metric is not being exported by the backend.
         - alert: DevFlowHighRestartCount
           expr: increase(kube_pod_container_status_restarts_total{namespace="devflow-prod", container="devflow-app"}[10m]) > 2
           for: 5m

@@ -17,19 +17,87 @@ data:
       "panels": [
         {
           "type": "stat",
-          "title": "Available Targets",
+          "title": "Heartbeat Age (seconds)",
           "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
           "targets": [
             {
-              "expr": "sum(devflow_http_requests_total)",
-              "legendFormat": "requests"
+              "expr": "time() - devflow_backend_heartbeat_seconds{job=\"devflow-backend\"}",
+              "legendFormat": "heartbeat_age_seconds"
             }
-          ]
+          ],
+          "options": {
+            "reduceOptions": {
+              "values": false,
+              "calcs": ["lastNotNull"],
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "center"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 2,
+              "min": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "orange", "value": 60 },
+                  { "color": "red", "value": 120 }
+                ]
+              }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "type": "stat",
+          "title": "Heartbeat Freshness",
+          "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+          "targets": [
+            {
+              "expr": "devflow_backend_heartbeat_seconds{job=\"devflow-backend\"} > time() - 120",
+              "legendFormat": "fresh"
+            }
+          ],
+          "options": {
+            "reduceOptions": {
+              "values": false,
+              "calcs": ["lastNotNull"],
+              "fields": ""
+            },
+            "orientation": "auto",
+            "textMode": "value",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "center"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bool",
+              "decimals": 0,
+              "mappings": [
+                { "options": { "0": { "text": "STALE", "color": "red" }, "1": { "text": "FRESH", "color": "green" } }, "type": "value" }
+              ],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "red", "value": null },
+                  { "color": "green", "value": 0.5 }
+                ]
+              }
+            },
+            "overrides": []
+          }
         },
         {
           "type": "timeseries",
           "title": "Container Restarts",
-          "gridPos": { "h": 8, "w": 16, "x": 8, "y": 0 },
+          "gridPos": { "h": 8, "w": 16, "x": 8, "y": 8 },
           "targets": [
             {
               "expr": "sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace=\"devflow-prod\", container=\"devflow-app\"}[10m]))",
