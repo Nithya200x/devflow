@@ -20,7 +20,19 @@ const responseCache = new Map();
 
 const CACHE_TTL_MS = 30_000; // 30 seconds for non-sensitive data
 
-const cacheKey = (method, url) => `${method.toUpperCase()}:${url}`;
+const cacheKey = (method, url) => `${String(method || 'get').toUpperCase()}:${url}`;
+
+// Clear cached GET responses matching a URL prefix. Used after mutating
+// GitHub account/repository state so stale repository data is never served.
+export const invalidateCache = (prefix = '') => {
+  for (const key of responseCache.keys()) {
+    if (key.startsWith(`GET:${prefix}`)) responseCache.delete(key);
+  }
+};
+
+export const clearCache = () => {
+  responseCache.clear();
+};
 
 const isCacheable = (method, url) => {
   if (method.toLowerCase() !== 'get') return false;

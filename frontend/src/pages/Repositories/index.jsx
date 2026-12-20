@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiSearch, FiGithub, FiStar, FiGitBranch, FiCode, FiCpu, FiExternalLink, FiPlus, FiCheckCircle, FiX, FiEye, FiEyeOff, FiLock, FiUnlock, FiRefreshCw } from 'react-icons/fi';
 import * as githubService from '../../services/githubService';
+import { invalidateCache } from '../../services/api';
 import { ConfirmDialog } from '../../components/Common/ConfirmDialog';
 import { useToast } from '../../components/Notifications/toastContext';
 import { Breadcrumbs } from '../../components/Repository/Breadcrumbs';
@@ -111,6 +112,7 @@ export default function Repositories() {
     try {
       const result = await githubService.connectRepo(owner, name);
       toast.success(`Connected ${repoName}`);
+      invalidateCache('/github');
       if (result?.project_id) {
         setConnecting({ name: repoName, status: 'success' });
         setTimeout(() => {
@@ -134,6 +136,7 @@ export default function Repositories() {
     try {
       await githubService.disconnectRepo(confirmDisconnectRepo.id);
       toast.success(`Disconnected ${confirmDisconnectRepo.name}`);
+      invalidateCache('/github');
       setConfirmDisconnectRepo(null);
       setRefreshKey(k => k + 1);
     } catch (err) {
@@ -155,6 +158,7 @@ export default function Repositories() {
     try {
       const result = await githubService.testGitHubConnection(githubToken);
       toast.success(`Connection successful for @${result.github_username}`);
+      setGithubToken('');
       setTokenError(null);
     } catch (err) {
       const msg = err?.response?.data?.msg || err.message || 'Connection test failed';
@@ -178,7 +182,8 @@ export default function Repositories() {
       setGithubToken('');
       setGithubStatus({ connected: true, github_username: result.github_username });
       setTokenError(null);
-      // Refresh repositories after connecting
+      // Refresh repositories after connecting (bypass stale cache)
+      invalidateCache('/github');
       setRefreshKey(k => k + 1);
     } catch (err) {
       const msg = err?.response?.data?.msg || err.message || 'Failed to connect GitHub';
@@ -196,6 +201,7 @@ export default function Repositories() {
       await githubService.disconnectGitHub();
       toast.success('GitHub disconnected');
       setGithubStatus({ connected: false, github_username: '' });
+      invalidateCache('/github');
       setRefreshKey(k => k + 1);
     } catch (err) {
       const msg = err?.response?.data?.msg || err.message || 'Failed to disconnect GitHub';
@@ -209,6 +215,7 @@ export default function Repositories() {
   const handleRefreshRepos = async () => {
     try {
       await githubService.getGitHubRepos();
+      invalidateCache('/github');
       setRefreshKey(k => k + 1);
       toast.success('Repositories refreshed');
     } catch {

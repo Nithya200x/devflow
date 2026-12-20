@@ -3,7 +3,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import User, GitRepository, ConnectedProject
 from extensions import db, retry_on_db_disconnect
 from services.github_auth import PATGitHubAuth
-from services.github_service import GitHubService
+from services.github_service import GitHubService, GitHubRateLimitError
 from utils.encryption import encrypt_token, decrypt_token
 from utils.time import to_iso
 import logging
@@ -23,23 +23,36 @@ def _get_authenticated_service(username):
 
 
 def _github_repo_to_dict(r: dict) -> dict:
+    if not isinstance(r, dict):
+        return {}
+    owner_obj = r.get("owner")
+    owner_login = (owner_obj.get("login") or "") if isinstance(owner_obj, dict) else ""
+    name = r.get("name") or ""
+    full_name = r.get("full_name") or f"{owner_login}/{name}".strip("/")
     return {
-        "id": r["id"],
-        "name": r["name"],
-        "full_name": r["full_name"],
-        "owner": r.get("owner", {}).get("login", ""),
+        "id": r.get("id"),
+        "name": name,
+        "full_name": full_name,
+        "owner": owner_login,
         "description": r.get("description"),
-        "html_url": r["html_url"],
-        "clone_url": r.get("clone_url", ""),
-        "default_branch": r.get("default_branch", "main"),
+        "html_url": r.get("html_url") or "",
+        "clone_url": r.get("clone_url") or "",
+        "default_branch": r.get("default_branch") or "main",
         "visibility": "private" if r.get("private") else "public",
         "language": r.get("language"),
-        "stars": r.get("stargazers_count", 0),
-        "forks": r.get("forks_count", 0),
-        "topics": r.get("topics", []),
+        "stars": r.get("stargazers_count") or 0,
+        "forks": r.get("forks_count") or 0,
+        "topics": r.get("topics") or [],
         "updated_at": r.get("updated_at"),
-        "private": r.get("private", False)
+        "private": bool(r.get("private", False)),
     }
+
+
+def _repo_list_to_json(data) -> list:
+    """Normalize a GitHub repo list payload, skipping malformed entries."""
+    if not isinstance(data, list):
+        return []
+    return [_github_repo_to_dict(r) for r in data if isinstance(r, dict)]
 
 
 # ── Account Connection ──────────────────────────────────────────
@@ -57,6 +70,8 @@ def connect():
     gh = GitHubService(auth)
     try:
         gh_user = gh.get_user()
+    except GitHubRateLimitError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_RATE_LIMIT"}), 403
     except PermissionError as e:
         return jsonify({"msg": str(e)}), 401
     except Exception as e:
@@ -122,6 +137,8 @@ def test_connection():
     gh = GitHubService(auth)
     try:
         gh_user = gh.get_user()
+    except GitHubRateLimitError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_RATE_LIMIT"}), 403
     except PermissionError as e:
         return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
@@ -147,12 +164,14 @@ def list_github_repos():
         return err, status
     try:
         data = gh.get_repos()
+    except GitHubRateLimitError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_RATE_LIMIT"}), 403
     except PermissionError as e:
         return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"Failed to fetch repos: {e}")
         return jsonify({"msg": "Failed to fetch repositories from GitHub."}), 502
-    return jsonify([_github_repo_to_dict(r) for r in data]), 200
+    return jsonify(_repo_list_to_json(data)), 200
 
 
 @github_bp.route('/search', methods=['GET'])
@@ -167,12 +186,14 @@ def search_repos():
         return err, status
     try:
         data = gh._get("/search/repositories", params={"q": query, "per_page": 20})
+    except GitHubRateLimitError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_RATE_LIMIT"}), 403
     except PermissionError as e:
         return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:
         logger.error(f"GitHub search failed: {e}")
         return jsonify({"msg": "Search failed."}), 502
-    return jsonify([_github_repo_to_dict(r) for r in data.get("items", [])]), 200
+    return jsonify(_repo_list_to_json(data.get("items", []))), 200
 
 
 # ── Connected Repositories (stored in DB) ───────────────────────
@@ -227,6 +248,8 @@ def connect_repo():
         repo_data = gh.get_repo(owner, name)
     except FileNotFoundError:
         return jsonify({"msg": f"Repository {owner}/{name} not found."}), 404
+    except GitHubRateLimitError as e:
+        return jsonify({"msg": str(e), "error_code": "GITHUB_RATE_LIMIT"}), 403
     except PermissionError as e:
         return jsonify({"msg": str(e), "error_code": "GITHUB_TOKEN_INVALID"}), 401
     except Exception as e:

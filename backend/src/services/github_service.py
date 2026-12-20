@@ -7,6 +7,10 @@ logger = logging.getLogger(__name__)
 GITHUB_API_BASE = "https://api.github.com"
 
 
+class GitHubRateLimitError(PermissionError):
+    """Raised when GitHub returns HTTP 403 (rate limit or permission scope)."""
+
+
 class GitHubService:
     def __init__(self, auth: BaseGitHubAuth):
         self.auth = auth
@@ -23,8 +27,8 @@ class GitHubService:
             logger.warning("GitHub API 401 – token may be invalid or expired")
             raise PermissionError("GitHub token is invalid or expired")
         if resp.status_code == 403:
-            logger.warning("GitHub API 403 – rate limit exceeded")
-            raise PermissionError("GitHub API rate limit exceeded. Check rate limit at https://api.github.com/rate_limit")
+            logger.warning("GitHub API 403 – rate limit exceeded or permission denied")
+            raise GitHubRateLimitError("GitHub API rate limit exceeded or permission denied. Check rate limit at https://api.github.com/rate_limit")
         if resp.status_code == 404:
             raise FileNotFoundError(f"GitHub resource not found: {path}")
         resp.raise_for_status()
