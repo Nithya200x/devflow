@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FiBarChart2, FiAlertTriangle, FiActivity, FiPieChart, FiMonitor, FiCpu, FiHardDrive, FiLayers } from 'react-icons/fi';
+import {
+  FiBarChart2, FiAlertTriangle, FiActivity, FiPieChart, FiMonitor,
+} from 'react-icons/fi';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
 import { StatusBadge } from '../../components/Common/StatusBadge';
@@ -12,6 +14,7 @@ import { MetricsTab } from './MetricsTab';
 import { LiveTab } from './LiveTab';
 import { DashboardsTab } from './DashboardsTab';
 import { AlertsTab } from './AlertsTab';
+import { GrafanaDashboard } from './GrafanaDashboard';
 import { ErrorBoundary } from '../../components/Common/ErrorBoundary';
 
 const TABS = [
@@ -184,34 +187,7 @@ export default function Observability() {
           </div>
 
           <div className="grid-cards" style={{ marginBottom: '2.5rem' }}>
-            <div className="glass-panel">
-              <div className="card-header" style={{ marginBottom: '0.5rem' }}>
-                <FiCpu size={18} style={{ color: 'var(--accent-color)' }} />
-                <h3>CPU Metrics</h3>
-              </div>
-              <p className="text-secondary" style={{ fontSize: '0.8rem' }}>Cluster and pod CPU usage, rates, and limits</p>
-            </div>
-            <div className="glass-panel">
-              <div className="card-header" style={{ marginBottom: '0.5rem' }}>
-                <FiActivity size={18} style={{ color: 'var(--accent-color)' }} />
-                <h3>Memory Metrics</h3>
-              </div>
-              <p className="text-secondary" style={{ fontSize: '0.8rem' }}>Working set, usage percent, and limits</p>
-            </div>
-            <div className="glass-panel">
-              <div className="card-header" style={{ marginBottom: '0.5rem' }}>
-                <FiHardDrive size={18} style={{ color: 'var(--accent-color)' }} />
-                <h3>Disk Metrics</h3>
-              </div>
-              <p className="text-secondary" style={{ fontSize: '0.8rem' }}>Read/write rates, usage, and limits</p>
-            </div>
-            <div className="glass-panel">
-              <div className="card-header" style={{ marginBottom: '0.5rem' }}>
-                <FiLayers size={18} style={{ color: 'var(--accent-color)' }} />
-                <h3>Network Metrics</h3>
-              </div>
-              <p className="text-secondary" style={{ fontSize: '0.8rem' }}>RX/TX bytes, packet rates, and latency</p>
-            </div>
+            <GrafanaDashboard />
           </div>
         </>
       )}

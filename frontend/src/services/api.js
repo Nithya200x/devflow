@@ -4,18 +4,85 @@ import { clearAuthStorage } from '../utils/helpers';
 
 const api = axios.create({
   baseURL: config.API_URL,
+  timeout: 10000,
 });
+
+// ---------------------------------------------------------------------------
+// Request deduplication + response cache for non-sensitive GET requests
+// ---------------------------------------------------------------------------
+
+// In-flight requests keyed by "method:url" to prevent duplicate calls.
+const pendingRequests = new Map();
+
+// Response cache keyed by "method:url". Only GET requests are cached.
+// Each entry: { data, timestamp, ttlMs }.
+const responseCache = new Map();
+
+const CACHE_TTL_MS = 30_000; // 30 seconds for non-sensitive data
+
+const cacheKey = (method, url) => `${method.toUpperCase()}:${url}`;
+
+const isCacheable = (method, url) => {
+  if (method.toLowerCase() !== 'get') return false;
+  // Never cache authentication or sensitive endpoints.
+  const sensitive = ['/auth/login', '/auth/register', '/auth/'];
+  return !sensitive.some((s) => url.includes(s));
+};
 
 api.interceptors.request.use((reqConfig) => {
   const token = localStorage.getItem('token');
   if (token) {
     reqConfig.headers.Authorization = `Bearer ${token}`;
   }
-  return reqConfig;
+
+  const method = reqConfig.method || 'get';
+  const url = reqConfig.url || '';
+  const key = cacheKey(method, url);
+
+  // Return cached response if available and not expired.
+  if (isCacheable(method, url)) {
+    const cached = responseCache.get(key);
+    if (cached && Date.now() - cached.timestamp < cached.ttlMs) {
+      const cachedResponse = {
+        data: cached.data,
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config: reqConfig,
+      };
+      return Promise.resolve(cachedResponse);
+    }
+  }
+
+  // Deduplicate in-flight requests.
+  if (pendingRequests.has(key)) {
+    return pendingRequests.get(key);
+  }
+
+  const promise = (async () => {
+    try {
+      return await axios.request(reqConfig);
+    } finally {
+      pendingRequests.delete(key);
+    }
+  })();
+
+  pendingRequests.set(key, promise);
+  return promise;
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const config = response.config;
+    if (config && isCacheable(config.method || 'get', config.url || '')) {
+      responseCache.set(cacheKey(config.method || 'get', config.url || ''), {
+        data: response.data,
+        timestamp: Date.now(),
+        ttlMs: CACHE_TTL_MS,
+      });
+    }
+    return response;
+  },
   (error) => {
     if (error.response && error.response.status === 401) {
       const data = error.response.data;

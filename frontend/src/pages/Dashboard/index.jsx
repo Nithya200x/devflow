@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { memo } from 'react';
 import {
   FiBox, FiServer, FiAlertTriangle, FiCpu, FiGithub, FiActivity,
   FiGitBranch, FiBarChart2, FiShield, FiLayers
@@ -8,7 +9,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { formatDate } from '../../utils/helpers';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { NetworkError } from '../../components/Common/NetworkError';
-import { HealthStatus } from '../../components/Common/StatusBadge';
+import { StatusBadge } from '../../components/Common/StatusBadge';
+import { getStatusColor } from '../../components/Common/statusUtils';
 import * as githubService from '../../services/githubService';
 import * as projectService from '../../services/projectService';
 import * as kubernetesService from '../../services/kubernetesService';
@@ -31,7 +33,67 @@ const HEALTH_SERVICES = [
   { key: 'groq', label: 'Groq AI', icon: FiCpu },
 ];
 
+// Memoized stat cards to prevent unnecessary re-renders when parent state changes.
+const StatCard = memo(({ icon: Icon, color, title, value, trend, trendType, onClick }) => (
+  <div
+    className="glass-panel stat-card card-hover"
+    style={{ cursor: onClick ? 'pointer' : 'default' }}
+    onClick={onClick}
+  >
+    <div className={`stat-icon-wrap ${color}`}><Icon size={22} /></div>
+    <div className="stat-body">
+      <h3 title={title}>{title}</h3>
+      <p>{value}</p>
+      {trend !== undefined && (
+        <div className={`stat-trend ${trendType || 'up'}`}>
+          <FiActivity size={12} /> {trend}
+        </div>
+      )}
+    </div>
+  </div>
+));
+StatCard.displayName = 'StatCard';
 
+const HealthStatusItem = memo(({ name, icon: Icon, status }) => (
+  <div className="glass-panel" style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+    <Icon size={18} style={{ color: getStatusColor(status) }} />
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{name}</div>
+      <StatusBadge status={status || 'not_configured'} className="card-badge" style={{ fontSize: '0.65rem' }} />
+    </div>
+  </div>
+));
+HealthStatusItem.displayName = 'HealthStatusItem';
+
+const ActivityRow = memo(({ dot: Dot, color, text, time }) => (
+  <div className="activity-row">
+    <div className={`activity-dot ${color}`}><Dot size={14} /></div>
+    <div className="activity-desc">
+      <div className="activity-text">{text}</div>
+      <div className="activity-time">{time}</div>
+    </div>
+  </div>
+));
+ActivityRow.displayName = 'ActivityRow';
+
+const RepoListItem = memo(({ p, onClick }) => (
+  <div
+    key={p.id}
+    className="card-hover"
+    onClick={onClick}
+    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.65rem 1rem', borderRadius: 'var(--radius-md)', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}
+  >
+    <div>
+      <div className="text-truncate" style={{ fontWeight: 600, fontSize: '0.9rem' }}>{p.name}</div>
+      <div className="text-truncate" style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{p.full_name}</div>
+    </div>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+      {p.language && <span className="badge neutral" style={{ fontSize: '0.6rem' }}>{p.language}</span>}
+      <FiLayers size={14} style={{ color: 'var(--accent-blue)' }} />
+    </div>
+  </div>
+));
+RepoListItem.displayName = 'RepoListItem';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -121,39 +183,42 @@ export default function Dashboard() {
       </div>
 
       <div className="stat-grid stagger-children">
-        <div className="glass-panel stat-card card-hover" onClick={() => navigate('/repositories')}>
-          <div className="stat-icon-wrap blue"><FiGitBranch size={22} /></div>
-          <div className="stat-body">
-            <h3 title="Repositories you have connected to DevFlow">Connected repositories</h3>
-            <p>{connectedRepos}</p>
-            {connectedRepos > 0 && <div className="stat-trend up"><FiActivity size={12} /> Operational</div>}
-          </div>
-        </div>
-        <div className="glass-panel stat-card card-hover" onClick={() => navigate('/monitoring')}>
-          <div className="stat-icon-wrap green"><FiServer size={22} /></div>
-          <div className="stat-body">
-            <h3>Healthy Services</h3>
-            <p>{healthyCount}/{Object.keys(serviceHealth).length || 7}</p>
-            <div className="stat-trend up"><FiActivity size={12} /> Live health check</div>
-          </div>
-        </div>
-        <div className="glass-panel stat-card card-hover" onClick={() => navigate('/orchestration/incidents')}>
-          <div className="stat-icon-wrap red"><FiAlertTriangle size={22} /></div>
-          <div className="stat-body">
-            <h3>Active Incidents</h3>
-            <p>{openIncidents}</p>
-            {openIncidents > 0 && <div className="stat-trend down"><FiActivity size={12} /> Needs attention</div>}
-            {openIncidents === 0 && <div className="stat-trend up"><FiActivity size={12} /> All clear</div>}
-          </div>
-        </div>
-        <div className="glass-panel stat-card card-hover" onClick={() => navigate('/orchestration/root-cause')}>
-          <div className="stat-icon-wrap violet"><FiCpu size={22} /></div>
-          <div className="stat-body">
-            <h3>AI analyses (all time)</h3>
-            <p>{aiFixes}</p>
-            {aiFixes > 0 && <div className="stat-trend up"><FiActivity size={12} /> Groq LLM active</div>}
-          </div>
-        </div>
+        <StatCard
+          icon={FiGitBranch}
+          color="blue"
+          title="Connected repositories"
+          value={connectedRepos}
+          trend={connectedRepos > 0 ? 'Operational' : 'No repositories connected'}
+          trendType={connectedRepos > 0 ? 'up' : 'neutral'}
+          onClick={() => navigate('/repositories')}
+        />
+        <StatCard
+          icon={FiServer}
+          color="green"
+          title="Healthy Services"
+          value={`${healthyCount}/${Object.keys(serviceHealth).length || 7}`}
+          trend="Live health check"
+          trendType="up"
+          onClick={() => navigate('/monitoring')}
+        />
+        <StatCard
+          icon={FiAlertTriangle}
+          color="red"
+          title="Active Incidents"
+          value={openIncidents}
+          trend={openIncidents > 0 ? 'Needs attention' : 'All clear'}
+          trendType={openIncidents > 0 ? 'down' : 'up'}
+          onClick={() => navigate('/orchestration/incidents')}
+        />
+        <StatCard
+          icon={FiCpu}
+          color="violet"
+          title="AI analyses (all time)"
+          value={aiFixes}
+          trend={aiFixes > 0 ? 'Groq LLM active' : 'No AI analyses yet'}
+          trendType={aiFixes > 0 ? 'up' : 'neutral'}
+          onClick={() => navigate('/orchestration/root-cause')}
+        />
       </div>
 
       <div className="grid-2-cols" style={{ marginBottom: '1.25rem' }}>
@@ -165,7 +230,7 @@ export default function Dashboard() {
             </div>
             <div className="health-matrix">
               {HEALTH_SERVICES.map(svc => (
-                <HealthStatus key={svc.key} name={svc.label} icon={svc.icon} status={serviceHealth[svc.key] || 'not_configured'} />
+                <HealthStatusItem key={svc.key} name={svc.label} icon={svc.icon} status={serviceHealth[svc.key]} />
               ))}
             </div>
           </div>
@@ -229,43 +294,38 @@ export default function Dashboard() {
           </div>
           <div className="activity-feed">
             {ghStatus?.latest_commit && (
-              <div className="activity-row">
-                <div className="activity-dot blue"><FiGitBranch size={14} /></div>
-                <div className="activity-desc">
-                  <div className="activity-text">{ghStatus.latest_commit.message || 'Commit pushed'}</div>
-                  <div className="activity-time">{ghStatus.latest_commit.repo || 'Repository'} · Just now</div>
-                </div>
-              </div>
+              <ActivityRow
+                dot={FiGitBranch}
+                color="blue"
+                text={ghStatus.latest_commit.message || 'Commit pushed'}
+                time={`${ghStatus.latest_commit.repo || 'Repository'} · Just now`}
+              />
             )}
 
             {recentAnalyses.map((a, i) => (
-              <div key={i} className="activity-row">
-                <div className="activity-dot violet"><FiCpu size={14} /></div>
-                <div className="activity-desc">
-                  <div className="activity-text">AI RCA generated · {a.root_cause || 'Analysis complete'}</div>
-                  <div className="activity-time">
-                    Incident {a.incident_id} · {a.analyzed_at ? formatDate(a.analyzed_at) : 'Recently'}
-                  </div>
-                </div>
-              </div>
+              <ActivityRow
+                key={i}
+                dot={FiCpu}
+                color="violet"
+                text={`AI RCA generated · ${a.root_cause || 'Analysis complete'}`}
+                time={`Incident ${a.incident_id} · ${a.analyzed_at ? formatDate(a.analyzed_at) : 'Recently'}`}
+              />
             ))}
 
-            {recentIncidents.map((inc, i) => (
-              <div key={i} className="activity-row">
-                <div className={`activity-dot ${inc.severity === 'critical' || inc.severity === 'high' ? 'red' : inc.severity === 'medium' ? 'amber' : 'green'}`}>
-                  <FiAlertTriangle size={14} />
-                </div>
-                <div className="activity-desc">
-                  <div className="activity-text">{inc.summary?.slice(0, 80) || `Incident ${inc.incident_id}`}</div>
-                  <div className="activity-time">
-                    <span className={`badge ${inc.severity === 'critical' || inc.severity === 'high' ? 'danger' : inc.severity === 'medium' ? 'warning' : 'success'}`} style={{ fontSize: '0.6rem', padding: '0.1rem 0.4rem' }}>
-                      {inc.severity}
-                    </span>
-                    {' '}· {inc.created_at ? formatDate(inc.created_at) : 'Recently'}
-                  </div>
-                </div>
-              </div>
-            ))}
+            {recentIncidents.map((inc, i) => {
+              const severity = inc.severity || 'medium';
+              const color = severity === 'critical' || severity === 'high' ? 'red' : severity === 'medium' ? 'amber' : 'green';
+              const badge = severity === 'critical' || severity === 'high' ? 'danger' : severity === 'medium' ? 'warning' : 'success';
+              return (
+                <ActivityRow
+                  key={i}
+                  dot={FiAlertTriangle}
+                  color={color}
+                  text={inc.summary?.slice(0, 80) || `Incident ${inc.incident_id}`}
+                  time={`<span className="badge ${badge}" style={{ fontSize: '0.6rem', padding: '0.1rem 0.4rem' }}>${severity}</span> · ${inc.created_at ? formatDate(inc.created_at) : 'Recently'}`}
+                />
+              );
+            })}
 
             {!ghStatus?.latest_commit && recentAnalyses.length === 0 && recentIncidents.length === 0 && (
               <div className="empty-state" style={{ padding: '1.5rem' }}>
@@ -290,19 +350,7 @@ export default function Dashboard() {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
             {projects.slice(0, 6).map(p => (
-              <div key={p.id} className="card-hover"
-                onClick={() => navigate(`/repositories/${p.id}`)}
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.65rem 1rem', borderRadius: 'var(--radius-md)', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)' }}
-              >
-                <div>
-                  <div className="text-truncate" style={{ fontWeight: 600, fontSize: '0.9rem' }}>{p.name}</div>
-                  <div className="text-truncate" style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{p.full_name}</div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  {p.language && <span className="badge neutral" style={{ fontSize: '0.6rem' }}>{p.language}</span>}
-                  <FiLayers size={14} style={{ color: 'var(--accent-blue)' }} />
-                </div>
-              </div>
+              <RepoListItem key={p.id} p={p} onClick={() => navigate(`/repositories/${p.id}`)} />
             ))}
           </div>
         </div>
@@ -323,4 +371,3 @@ export default function Dashboard() {
     </div>
   );
 }
-
