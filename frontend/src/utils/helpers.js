@@ -30,7 +30,11 @@ export const getUserFromStorage = () => {
 };
 
 export const getTokenFromStorage = () => {
-  return localStorage.getItem('token');
+  try {
+    return localStorage.getItem('token');
+  } catch {
+    return null;
+  }
 };
 
 export const decodeToken = (token) => {
@@ -52,6 +56,10 @@ export const isTokenExpired = (token, skewSeconds = 30) => {
 };
 
 export const clearAuthStorage = () => {
-  localStorage.removeItem('token');
-  localStorage.removeItem('user');
+  try {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+  } catch {
+    return;
+  }
 };

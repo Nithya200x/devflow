@@ -6,6 +6,7 @@ import {
   getUserFromStorage,
   isTokenExpired,
 } from '../utils/helpers';
+import { AuthRequestError, AUTH_STORAGE_ERROR } from '../utils/authErrors';
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => {
@@ -20,8 +21,12 @@ export function AuthProvider({ children }) {
   const isAuthenticated = !!token && !isTokenExpired(token);
 
   const saveAuth = useCallback((accessToken, userData) => {
-    localStorage.setItem('token', accessToken);
-    localStorage.setItem('user', JSON.stringify(userData));
+    try {
+      localStorage.setItem('token', accessToken);
+      localStorage.setItem('user', JSON.stringify(userData));
+    } catch {
+      throw new AuthRequestError(AUTH_STORAGE_ERROR, 'Unable to save the session in this browser.');
+    }
     setToken(accessToken);
     setUser(userData);
   }, []);

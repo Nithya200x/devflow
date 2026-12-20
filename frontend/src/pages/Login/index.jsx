@@ -3,12 +3,7 @@ import { useNavigate, Navigate } from 'react-router-dom';
 import { FiLayers, FiUser, FiCheck, FiAlertCircle, FiArrowRight } from 'react-icons/fi';
 import { login, register } from '../../services/authService';
 import { useAuth } from '../../hooks/useAuth';
-
-const isTimeoutOrAbort = (err) =>
-  !err?.response &&
-  (err?.code === 'ECONNABORTED' ||
-    err?.code === 'ERR_TIMEOUT' ||
-    /timeout|aborted/i.test(err?.message || ''));
+import { describeLoginError, logAuthFailure } from '../../utils/authErrors';
 
 export default function Login() {
   const [mode, setMode] = useState('login');
@@ -39,24 +34,24 @@ export default function Login() {
     }
     setLoading(true);
     setError('');
+    let phase = 'login';
+    let data;
     try {
-      const data = await login(username, password);
+      data = await login(username, password);
+      phase = 'persist';
       saveAuth(data.access_token, data.user);
+    } catch (err) {
+      logAuthFailure(phase, err);
+      setError(describeLoginError(err));
+      setLoading(false);
+      return;
+    }
+    setLoading(false);
+    try {
       navigate('/');
     } catch (err) {
-      if (err.response?.status === 401) {
-        setError(err.response?.data?.msg || 'Invalid credentials');
-      } else if (err.response?.status >= 500) {
-        setError('Server error. Please try again in a moment.');
-      } else if (isTimeoutOrAbort(err)) {
-        setError('The server is warming up or taking longer than usual. Please try again in a moment.');
-      } else if (!err.response) {
-        setError('Cannot connect to server. Please ensure the backend is running.');
-      } else {
-        setError('Login failed. Please try again.');
-      }
-    } finally {
-      setLoading(false);
+      logAuthFailure('navigate', err);
+      setError('You are signed in, but the dashboard could not be opened. Please refresh the page.');
     }
   };
 
@@ -86,35 +81,34 @@ export default function Login() {
     }
 
     setLoading(true);
+    let phase = 'register';
+    let data;
     try {
-      const data = await register({
+      data = await register({
         name: name.trim(),
         email: email.trim(),
         username: regUsername.trim(),
         password: regPassword,
       });
-      setSuccess(true);
-      setTimeout(() => {
-        saveAuth(data.access_token, data.user);
-        navigate('/');
-      }, 1200);
+      phase = 'persist';
+      saveAuth(data.access_token, data.user);
     } catch (err) {
-      if (err.response?.data?.msg) {
-        setError(err.response.data.msg);
-      } else if (err.response?.status >= 500) {
-        setError('Server error. Please try again in a moment.');
-      } else if (err.response?.status === 400) {
-        setError(err.response.data?.msg || 'Invalid request. Please check your input.');
-      } else if (isTimeoutOrAbort(err)) {
-        setError('The server is warming up or taking longer than usual. Please try again in a moment.');
-      } else if (!err.response) {
-        setError('Cannot connect to server. Please ensure the backend is running.');
-      } else {
-        setError('Registration failed. Please try again.');
-      }
-    } finally {
+      logAuthFailure(phase, err);
+      setError(describeLoginError(err));
       setLoading(false);
+      return;
     }
+    setLoading(false);
+    setSuccess(true);
+    window.setTimeout(() => {
+      try {
+        navigate('/');
+      } catch (err) {
+        logAuthFailure('register-navigate', err);
+        setError('You are signed in, but the dashboard could not be opened. Please refresh the page.');
+        setSuccess(false);
+      }
+    }, 1200);
   };
 
   const containerStyle = {

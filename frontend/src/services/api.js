@@ -42,7 +42,12 @@ const isCacheable = (method, url) => {
 };
 
 api.interceptors.request.use((reqConfig) => {
-  const token = localStorage.getItem('token');
+  let token;
+  try {
+    token = localStorage.getItem('token');
+  } catch {
+    token = null;
+  }
   if (token) {
     reqConfig.headers.Authorization = `Bearer ${token}`;
   }
@@ -85,13 +90,17 @@ api.interceptors.request.use((reqConfig) => {
 
 api.interceptors.response.use(
   (response) => {
-    const config = response.config;
-    if (config && isCacheable(config.method || 'get', config.url || '')) {
-      responseCache.set(cacheKey(config.method || 'get', config.url || ''), {
-        data: response.data,
-        timestamp: Date.now(),
-        ttlMs: CACHE_TTL_MS,
-      });
+    try {
+      const config = response.config;
+      if (config && isCacheable(config.method || 'get', config.url || '')) {
+        responseCache.set(cacheKey(config.method || 'get', config.url || ''), {
+          data: response.data,
+          timestamp: Date.now(),
+          ttlMs: CACHE_TTL_MS,
+        });
+      }
+    } catch {
+      return response;
     }
     return response;
   },
@@ -103,7 +112,11 @@ api.interceptors.response.use(
         return Promise.reject(error);
       }
       clearAuthStorage();
-      window.location.href = '/login';
+      try {
+        window.location.href = '/login';
+      } catch {
+        return Promise.reject(error);
+      }
     }
     return Promise.reject(error);
   }
