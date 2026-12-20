@@ -1,4 +1,5 @@
 import os
+import random
 import time
 import logging
 import threading
@@ -127,17 +128,44 @@ Sample = _reflection.GeneratedProtocolMessageType(
 logger = logging.getLogger(__name__)
 
 
+class RemoteWriteError(Exception):
+    """Base error for remote-write failures."""
+
+
+class RemoteWritePermanentError(RemoteWriteError):
+    """Permanent 4xx error (not 429); do not retry."""
+
+
+class RemoteWriteRetryableError(RemoteWriteError):
+    """Retryable error (429 or 5xx) with an optional Retry-After delay (seconds)."""
+
+    def __init__(self, message: str, retry_after: Optional[float] = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _backoff_with_jitter(attempt: int, base_seconds: float,
+                         max_seconds: float) -> float:
+    """Bounded exponential backoff with jitter.
+
+    delay = min(base * 2^attempt + uniform(0, base), max_seconds)
+    """
+    delay = base_seconds * (2 ** attempt)
+    delay += random.uniform(0, base_seconds)
+    return min(delay, max_seconds)
 @dataclass
 class RemoteWriteConfig:
     """Configuration for Grafana Cloud remote-write."""
+
     url: str
     username: str
     password: str
     job_label: str = "devflow-backend"
-    interval_seconds: int = 15
+    interval_seconds: int = 30
     timeout_seconds: int = 10
     max_retries: int = 3
     retry_backoff_seconds: int = 5
+    max_backoff_seconds: int = 120
 
 
 class RemoteWriteService:
@@ -159,6 +187,9 @@ class RemoteWriteService:
         self._push_count = 0
         self._error_count = 0
         self._last_error: Optional[str] = None
+        # Guard against overlapping push cycles; only one push in flight at a time.
+        self._push_lock = threading.Lock()
+        self._next_push_time = 0
         
     def _load_from_env(self) -> Optional[RemoteWriteConfig]:
         """Load configuration from environment variables.
@@ -167,23 +198,33 @@ class RemoteWriteService:
         - GRAFANA_CLOUD_PROMETHEUS_URL/USER/PASS (Grafana Cloud specific)
         - PROMETHEUS_REMOTE_WRITE_URL/USER/PASS (generic Prometheus remote-write)
         """
-        # Try Grafana Cloud specific vars first
-        url = os.getenv("GRAFANA_CLOUD_PROMETHEUS_URL", "").rstrip("/")
-        username = os.getenv("GRAFANA_CLOUD_PROMETHEUS_USER", "")
-        password = os.getenv("GRAFANA_CLOUD_PROMETHEUS_PASS", "")
-        
-        # Fall back to generic Prometheus remote-write vars
-        if not url:
-            url = os.getenv("PROMETHEUS_REMOTE_WRITE_URL", "").rstrip("/")
-        if not username:
-            username = os.getenv("PROMETHEUS_REMOTE_WRITE_USER", "")
-        if not password:
-            password = os.getenv("PROMETHEUS_REMOTE_WRITE_PASS", "")
-        
+        # Try Grafana Cloud specific vars first, then the codebase-standard
+        # PROMETHEUS_URL/USERNAME/PASSWORD (matching render.yaml and
+        # services/prometheus_service.py), then PROMETHEUS_REMOTE_WRITE_* as
+        # an alias. The configured URL value is never modified.
+        url = (
+            os.getenv("GRAFANA_CLOUD_PROMETHEUS_URL", "")
+            or os.getenv("PROMETHEUS_URL", "")
+            or os.getenv("PROMETHEUS_REMOTE_WRITE_URL", "")
+        ).rstrip("/")
+        username = (
+            os.getenv("GRAFANA_CLOUD_PROMETHEUS_USER", "")
+            or os.getenv("PROMETHEUS_USERNAME", "")
+            or os.getenv("PROMETHEUS_REMOTE_WRITE_USER", "")
+        )
+        password = (
+            os.getenv("GRAFANA_CLOUD_PROMETHEUS_PASS", "")
+            or os.getenv("PROMETHEUS_PASSWORD", "")
+            or os.getenv("PROMETHEUS_REMOTE_WRITE_PASS", "")
+        )
+
         job_label = os.getenv("PROMETHEUS_JOB_LABEL", "devflow-backend")
-        
+
         if not url or not username or not password:
-            logger.info("Remote-write not configured (missing GRAFANA_CLOUD_PROMETHEUS_URL/USER/PASS or PROMETHEUS_REMOTE_WRITE_URL/USER/PASS)")
+            logger.info(
+                "Remote-write not configured (missing PROMETHEUS_URL/"
+                "PROMETHEUS_USERNAME/PROMETHEUS_PASSWORD or "
+                "GRAFANA_CLOUD_PROMETHEUS_*/PROMETHEUS_REMOTE_WRITE_*)")
             return None
             
         return RemoteWriteConfig(
@@ -191,8 +232,9 @@ class RemoteWriteService:
             username=username,
             password=password,
             job_label=job_label,
-            interval_seconds=int(os.getenv("REMOTE_WRITE_INTERVAL", "15")),
+            interval_seconds=int(os.getenv("REMOTE_WRITE_INTERVAL", "30")),
             timeout_seconds=int(os.getenv("REMOTE_WRITE_TIMEOUT", "10")),
+            max_backoff_seconds=int(os.getenv("REMOTE_WRITE_MAX_BACKOFF", "120")),
         )
     
     def is_configured(self) -> bool:
@@ -211,6 +253,7 @@ class RemoteWriteService:
             "last_push_time": self._last_push_time,
             "last_push_timestamp": self._last_push_timestamp,
             "interval_seconds": self.config.interval_seconds if self.config else None,
+            "max_backoff_seconds": self.config.max_backoff_seconds if self.config else None,
             "pid": os.getpid(),
             "registry": id(REGISTRY),
         }
@@ -226,6 +269,7 @@ class RemoteWriteService:
             return
             
         self._running = True
+        self._next_push_time = time.monotonic()
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
         self._thread.start()
         logger.info(f"Remote-write started: pushing to {self.config.url} every {self.config.interval_seconds}s (job_label={self.config.job_label})")
@@ -238,23 +282,62 @@ class RemoteWriteService:
         logger.info("Remote-write stopped")
     
     def _run_loop(self):
-        """Main loop for periodic metric pushing."""
+        """Main loop for periodic metric pushing.
+
+        Pushes at most once per interval and never overlaps push cycles. If a
+        push takes longer than the interval, the next push is scheduled
+        interval seconds after the previous push *started* (not after it
+        finished), keeping the long-term rate at ~1 push per interval.
+        """
         while self._running:
+            now = time.monotonic()
+            if now < self._next_push_time:
+                # Sleep until the next scheduled push (bounded so stop is responsive).
+                sleep_for = min(self._next_push_time - now, 1.0)
+                time.sleep(sleep_for)
+                continue
+
+            self._next_push_time = now + self.config.interval_seconds
+
+            # Only one push in flight at a time; skip this cycle if a push is
+            # already running (should not happen with the scheduler above, but
+            # guards against re-entrancy).
+            if not self._push_lock.acquire(blocking=False):
+                logger.debug("Remote-write push already in flight; skipping cycle")
+                continue
+
             try:
                 self._push_metrics()
-            except Exception as e:
-                logger.error(f"Remote-write push failed: {e}")
+            except RemoteWritePermanentError as e:
                 self._error_count += 1
                 self._last_error = str(e)
-            
-            # Sleep for the configured interval
-            time.sleep(self.config.interval_seconds)
+                logger.error("Remote-write permanent error: %s", e)
+            except RemoteWriteRetryableError as e:
+                self._error_count += 1
+                self._last_error = str(e)
+                # Honor Retry-After when the server tells us to slow down.
+                retry_after = e.retry_after if e.retry_after is not None else \
+                    self.config.retry_backoff_seconds
+                # Push back the next push time so we don't hammer the tenant.
+                self._next_push_time = time.monotonic() + min(retry_after,
+                                                              self.config.max_backoff_seconds)
+                logger.warning(
+                    "Remote-write retryable error; backing off %ss: %s",
+                    min(retry_after, self.config.max_backoff_seconds), e,
+                )
+            except Exception as e:
+                self._error_count += 1
+                self._last_error = str(e)
+                logger.error("Remote-write push failed: %s", e)
+            finally:
+                self._push_lock.release()
+
     
     def _push_metrics(self):
         """Collect metrics from registry and push to Grafana Cloud."""
         if not self.config:
             return
-            
+
         # Collect metrics from registry
         metrics = self._collect_metrics()
         if not metrics:
@@ -278,7 +361,8 @@ class RemoteWriteService:
         # Convert to Prometheus remote-write protobuf format
         payload = self._build_remote_write_payload(metrics)
 
-        # Push with retries
+        # Push with bounded exponential backoff + jitter
+        last_error = None
         for attempt in range(self.config.max_retries):
             try:
                 self._do_push(payload)
@@ -297,14 +381,13 @@ class RemoteWriteService:
                     self._last_push_timestamp,
                 )
                 return
-            except Exception as e:
-                error_str = str(e)
-                # Check if it's a permanent 4xx error (not 429)
-                if "permanent error" in error_str or ("HTTP 4" in error_str and "429" not in error_str):
-                    logger.error("Remote-write permanent error pid=%s registry=%s: %s", os.getpid(), id(REGISTRY), e)
-                    self._error_count += 1
-                    self._last_error = str(e)
-                    raise
+            except RemoteWritePermanentError as e:
+                last_error = e
+                logger.error("Remote-write permanent error pid=%s registry=%s: %s",
+                             os.getpid(), id(REGISTRY), e)
+                raise
+            except RemoteWriteRetryableError as e:
+                last_error = e
                 self._error_count += 1
                 self._last_error = str(e)
                 if attempt == self.config.max_retries - 1:
@@ -313,8 +396,19 @@ class RemoteWriteService:
                         os.getpid(), id(REGISTRY), self.config.max_retries, e,
                     )
                     raise
-                logger.warning(f"Remote-write attempt {attempt + 1} failed: {e}, retrying...")
-                time.sleep(self.config.retry_backoff_seconds * (attempt + 1))
+                # Bounded exponential backoff with jitter before retrying.
+                sleep_for = _backoff_with_jitter(
+                    attempt, self.config.retry_backoff_seconds,
+                    self.config.max_backoff_seconds)
+                logger.warning(
+                    "Remote-write attempt %d failed; retrying in %.1fs: %s",
+                    attempt + 1, sleep_for, e,
+                )
+                time.sleep(sleep_for)
+
+        if last_error is not None:
+            raise last_error
+
 
     
     def _collect_metrics(self) -> List[Dict]:
@@ -404,9 +498,13 @@ class RemoteWriteService:
         return snappy.compress(protobuf_data)
     
     def _do_push(self, payload: bytes):
-        """Execute the HTTP push to Grafana Cloud."""
+        """Execute the HTTP push to Grafana Cloud.
+
+        Raises RemoteWritePermanentError for permanent 4xx (not 429) and
+        RemoteWriteRetryableError for 429/5xx, parsing Retry-After when present.
+        """
         import requests
-        
+
         if not self._session:
             self._session = requests.Session()
             self._session.headers.update({
@@ -415,31 +513,47 @@ class RemoteWriteService:
                 "X-Prometheus-Remote-Write-Version": "0.1.0",
             })
             self._session.auth = (self.config.username, self.config.password)
-        
+
         # Use the configured URL directly. The user should provide the complete
         # remote-write endpoint URL (e.g., https://prometheus-prod-43-prod-ap-south-1.grafana.net/api/prom/push).
         # Do NOT modify the URL - trust the configured value.
         url = self.config.url
-        
+
         # Log sanitized URL for debugging (no credentials)
-        logger.info(f"Remote-write POST to {url} (samples: {len(payload)} bytes compressed)")
-        
+        logger.info("Remote-write POST to %s (payload %d bytes compressed)", url, len(payload))
+
         resp = self._session.post(
             url,
             data=payload,
             timeout=self.config.timeout_seconds,
         )
-        
+
         if resp.status_code >= 400:
             # Log sanitized error response (first 500 chars, no credentials)
             error_text = resp.text[:500] if resp.text else "No response body"
-            logger.error(f"Remote-write failed: HTTP {resp.status_code} - {error_text}")
-            # Don't retry permanent 4xx errors (except 429)
+            logger.error("Remote-write failed: HTTP %d - %s", resp.status_code, error_text)
+
+            # Parse Retry-After header for 429 (and any retryable response)
+            retry_after = None
+            retry_after_raw = resp.headers.get("Retry-After")
+            if retry_after_raw is not None:
+                try:
+                    retry_after = float(retry_after_raw)
+                except ValueError:
+                    # Retry-After may be an HTTP-date; fall back to default backoff
+                    retry_after = None
+
             if 400 <= resp.status_code < 500 and resp.status_code != 429:
-                raise Exception(f"Remote-write permanent error: HTTP {resp.status_code} - {error_text}")
-            raise Exception(f"Remote-write failed: HTTP {resp.status_code} - {error_text}")
-        
-        logger.info(f"Remote-write push successful: HTTP {resp.status_code}, {len(payload)} bytes compressed")
+                raise RemoteWritePermanentError(
+                    f"Remote-write permanent error: HTTP {resp.status_code} - {error_text}")
+            raise RemoteWriteRetryableError(
+                f"Remote-write failed: HTTP {resp.status_code} - {error_text}",
+                retry_after=retry_after,
+            )
+
+        logger.info("Remote-write push successful: HTTP %d, %d bytes compressed",
+                    resp.status_code, len(payload))
+
 
 
 # Global instance

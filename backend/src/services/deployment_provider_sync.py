@@ -17,26 +17,29 @@ class DeploymentProviderSyncService:
         pass
     
     def _rollback_session(self):
-        """Safely rollback and remove the database session."""
+        """Roll back the current transaction without detaching ORM objects."""
         try:
             db.session.rollback()
         except Exception:
             pass
+
+    def _close_session(self):
+        """Remove the scoped session at the end of a unit of work."""
         try:
             db.session.remove()
         except Exception:
             pass
-    
+
     def sync_user_deployments(self, username: str, provider: str = "all",
                               limit: int = 20) -> Dict[str, Any]:
         """
         Sync deployments for a user from configured providers.
-        
+
         Args:
             username: The username to sync for
             provider: "all", "render", or "vercel"
             limit: Max deployments per provider
-            
+
         Returns:
             Dict with sync results
         """
@@ -44,25 +47,27 @@ class DeploymentProviderSyncService:
             user = User.query.filter_by(username=username).first()
             if not user:
                 return {"synced": 0, "errors": 0, "error": "User not found"}
-            
+
             results = {"synced": 0, "errors": 0, "providers": {}}
-            
+
             if provider in ("all", "render"):
                 render_result = self._sync_render_deployments(user, limit)
                 results["synced"] += render_result["synced"]
                 results["errors"] += render_result["errors"]
                 results["providers"]["render"] = render_result
-            
+
             if provider in ("all", "vercel"):
                 vercel_result = self._sync_vercel_deployments(user, limit)
                 results["synced"] += vercel_result["synced"]
                 results["errors"] += vercel_result["errors"]
                 results["providers"]["vercel"] = vercel_result
-            
+
+            self._close_session()
             return results
         except SQLAlchemyError as e:
-            logger.error(f"Database error in sync_user_deployments: {e}")
+            logger.error("Database error in sync_user_deployments: %s", e)
             self._rollback_session()
+            self._close_session()
             return {"synced": 0, "errors": 1, "error": "Database error"}
     
     def _sync_render_deployments(self, user: User, limit: int) -> Dict[str, Any]:
