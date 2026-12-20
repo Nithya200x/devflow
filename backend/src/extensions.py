@@ -33,22 +33,39 @@ def retry_on_db_disconnect(max_retries: int = 1):
     def decorator(f):
         @functools.wraps(f)
         def wrapper(*args, **kwargs):
-            for attempt in range(max_retries + 1):
-                try:
-                    return f(*args, **kwargs)
-                except sa_exc.OperationalError as e:
-                    if attempt < max_retries and _is_ssl_disconnect(e):
-                        logger.warning(
-                            "DB SSL disconnect caught by decorator (attempt %d/%d): %s",
-                            attempt + 1, max_retries + 1, e,
-                        )
-                        try:
-                            db.session.rollback()
-                            db.session.remove()
-                        except RuntimeError:
-                            pass
-                        continue
-                    raise
-            return f(*args, **kwargs)
+            try:
+                return f(*args, **kwargs)
+            except sa_exc.OperationalError as e:
+                if _is_ssl_disconnect(e):
+                    logger.warning(
+                        "DB SSL disconnect caught by decorator: %s", e,
+                    )
+                    try:
+                        db.session.rollback()
+                        db.session.remove()
+                    except RuntimeError:
+                        pass
+                    # one retry
+                    try:
+                        return f(*args, **kwargs)
+                    except sa_exc.OperationalError:
+                        _rollback_quietly()
+                        raise
+                # non-transient OperationalError: roll back so the session is not
+                # left in an aborted transaction if it is reused.
+                _rollback_quietly()
+                raise
+            except sa_exc.SQLAlchemyError:
+                # any other SQLAlchemy error (e.g. UndefinedColumn/IntegrityError):
+                # roll back so a reused session is not left in an aborted transaction.
+                _rollback_quietly()
+                raise
         return wrapper
     return decorator
+
+
+def _rollback_quietly():
+    try:
+        db.session.rollback()
+    except Exception:
+        pass

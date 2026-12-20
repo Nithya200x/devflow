@@ -169,14 +169,15 @@ def create_app(testing=False):
         db.session.remove()
 
     with app.app_context():
-        try:
-            logger.info("Checking database schema...")
-            db.create_all()
-            db.session.commit()
-            logger.info("Database schema ready")
-        except Exception as e:
-            db.session.rollback()
-            logger.warning("Database schema initialization failed: %s", e)
+        if not os.environ.get("SKIP_STARTUP_SCHEMA_INIT"):
+            try:
+                logger.info("Checking database schema...")
+                db.create_all()
+                db.session.commit()
+                logger.info("Database schema ready")
+            except Exception as e:
+                db.session.rollback()
+                logger.warning("Database schema initialization failed: %s", e)
 
         try:
             from sqlalchemy import inspect
@@ -310,16 +311,18 @@ def create_app(testing=False):
                     while True:
                         try:
                             time.sleep(300)  # 5 minutes
-                            # Sync for all users with GitHub tokens
-                            users = User.query.filter(User.github_token != "").all()
-                            for user in users:
+                            # Collect usernames as primitives so no detached ORM
+                            # objects are held across sync_user_workflows (which
+                            # resets the session). The service re-queries by username.
+                            usernames = [u.username for u in User.query.filter(User.github_token != "").all()]
+                            for username in usernames:
                                 try:
                                     service = get_github_workflow_sync_service()
-                                    result = service.sync_user_workflows(user.username, per_repo=20, since_days=1)
+                                    result = service.sync_user_workflows(username, per_repo=20, since_days=1)
                                     if result.get("synced", 0) > 0:
-                                        logger.info(f"GitHub workflow sync for {user.username}: {result['synced']} runs synced")
+                                        logger.info(f"GitHub workflow sync for {username}: {result['synced']} runs synced")
                                 except Exception as e:
-                                    logger.warning(f"GitHub workflow sync for {user.username} failed: {e}")
+                                    logger.warning(f"GitHub workflow sync for {username} failed: {e}")
                             # Clean up any stale sessions
                             try:
                                 db.session.remove()

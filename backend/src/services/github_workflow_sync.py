@@ -33,9 +33,15 @@ class GitHubWorkflowSyncService:
     def _close_session(self):
         """Remove the scoped session at the end of a unit of work.
 
-        Call this only when no ORM objects will be accessed afterwards, since
-        remove() detaches every instance bound to the session.
+        Rolls back first so a failed/aborted transaction is never left open on a
+        session that might be reused, then removes it. Callers must not retain
+        ORM objects across this call (they become detached); serialize to plain
+        data before closing.
         """
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
         try:
             db.session.remove()
         except Exception:
@@ -319,10 +325,15 @@ class GitHubWorkflowSyncService:
             runs = query.order_by(
                 GitHubWorkflowRun.created_at.desc()).offset(offset).limit(limit).all()
 
+            # Serialize ORM objects to plain data BEFORE closing the session,
+            # otherwise the instances become detached and attribute access
+            # raises "Instance is not bound to a Session".
+            run_dicts = [self._run_to_dict(r) for r in runs]
+
             self._close_session()
 
             return {
-                "runs": [self._run_to_dict(r) for r in runs],
+                "runs": run_dicts,
                 "total": total,
                 "limit": limit,
                 "offset": offset,
