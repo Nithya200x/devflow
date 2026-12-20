@@ -15,6 +15,24 @@ describe('Login page', () => {
     vi.clearAllMocks();
   });
 
+  const renderLogin = () => {
+    const saveAuth = vi.fn();
+    render(
+      <AuthContext.Provider value={{ user: {}, token: null, isAuthenticated: false, saveAuth, logout: vi.fn() }}>
+        <MemoryRouter initialEntries={['/login']}>
+          <Login />
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+    return saveAuth;
+  };
+
+  const fillAndSubmitLogin = (username = 'alice', password = 'wrong') => {
+    fireEvent.change(screen.getByPlaceholderText('Enter your username'), { target: { value: username } });
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: password } });
+    fireEvent.submit(screen.getByRole('button', { name: /sign in to console/i }).closest('form'));
+  };
+
   it('submits credentials and calls saveAuth on success', async () => {
     const saveAuth = vi.fn();
     authService.login.mockResolvedValue({
@@ -60,6 +78,28 @@ describe('Login page', () => {
     fireEvent.submit(screen.getByRole('button', { name: /sign in to console/i }).closest('form'));
 
     expect(await screen.findByText('Invalid credentials')).toBeInTheDocument();
+  });
+
+  it('shows a cold-start/warming-up message (not "Cannot connect") when the login request times out', async () => {
+    authService.login.mockRejectedValue({ code: 'ECONNABORTED', message: 'timeout of 60000ms exceeded' });
+    renderLogin();
+    fillAndSubmitLogin();
+    expect(await screen.findByText(/warming up or taking longer than usual/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Cannot connect to server/i)).not.toBeInTheDocument();
+  });
+
+  it('shows "Cannot connect to server" for a genuine network error (no response, not a timeout)', async () => {
+    authService.login.mockRejectedValue({ code: 'ERR_NETWORK', message: 'Network Error' });
+    renderLogin();
+    fillAndSubmitLogin();
+    expect(await screen.findByText(/Cannot connect to server/i)).toBeInTheDocument();
+  });
+
+  it('shows a server error message on HTTP 500', async () => {
+    authService.login.mockRejectedValue({ response: { status: 500, data: {} } });
+    renderLogin();
+    fillAndSubmitLogin();
+    expect(await screen.findByText(/Server error\. Please try again in a moment\./)).toBeInTheDocument();
   });
 
   it('redirects away from /login if already authenticated', () => {

@@ -4,6 +4,12 @@ import { FiLayers, FiUser, FiCheck, FiAlertCircle, FiArrowRight } from 'react-ic
 import { login, register } from '../../services/authService';
 import { useAuth } from '../../hooks/useAuth';
 
+const isTimeoutOrAbort = (err) =>
+  !err?.response &&
+  (err?.code === 'ECONNABORTED' ||
+    err?.code === 'ERR_TIMEOUT' ||
+    /timeout|aborted/i.test(err?.message || ''));
+
 export default function Login() {
   const [mode, setMode] = useState('login');
   const [username, setUsername] = useState('');
@@ -42,6 +48,8 @@ export default function Login() {
         setError(err.response?.data?.msg || 'Invalid credentials');
       } else if (err.response?.status >= 500) {
         setError('Server error. Please try again in a moment.');
+      } else if (isTimeoutOrAbort(err)) {
+        setError('The server is warming up or taking longer than usual. Please try again in a moment.');
       } else if (!err.response) {
         setError('Cannot connect to server. Please ensure the backend is running.');
       } else {
@@ -97,6 +105,8 @@ export default function Login() {
         setError('Server error. Please try again in a moment.');
       } else if (err.response?.status === 400) {
         setError(err.response.data?.msg || 'Invalid request. Please check your input.');
+      } else if (isTimeoutOrAbort(err)) {
+        setError('The server is warming up or taking longer than usual. Please try again in a moment.');
       } else if (!err.response) {
         setError('Cannot connect to server. Please ensure the backend is running.');
       } else {

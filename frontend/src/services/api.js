@@ -4,7 +4,7 @@ import { clearAuthStorage } from '../utils/helpers';
 
 const api = axios.create({
   baseURL: config.API_URL,
-  timeout: 10000,
+  timeout: 30000,
 });
 
 // ---------------------------------------------------------------------------
