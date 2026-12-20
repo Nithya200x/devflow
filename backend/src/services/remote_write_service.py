@@ -2,6 +2,7 @@ import os
 import time
 import logging
 import threading
+from datetime import datetime, timezone
 import snappy
 from typing import Dict, List, Optional
 from dataclasses import dataclass
@@ -154,6 +155,7 @@ class RemoteWriteService:
         self._thread: Optional[threading.Thread] = None
         self._session = None
         self._last_push_time = 0
+        self._last_push_timestamp: Optional[str] = None
         self._push_count = 0
         self._error_count = 0
         self._last_error: Optional[str] = None
@@ -196,6 +198,22 @@ class RemoteWriteService:
     def is_configured(self) -> bool:
         """Check if remote-write is configured."""
         return self.config is not None
+
+    def get_status(self) -> Dict:
+        """Return a sanitized diagnostics summary (no credentials)."""
+        return {
+            "configured": self.is_configured(),
+            "running": self._running,
+            "job_label": self.config.job_label if self.config else None,
+            "push_count": self._push_count,
+            "error_count": self._error_count,
+            "last_error": self._last_error,
+            "last_push_time": self._last_push_time,
+            "last_push_timestamp": self._last_push_timestamp,
+            "interval_seconds": self.config.interval_seconds if self.config else None,
+            "pid": os.getpid(),
+            "registry": id(REGISTRY),
+        }
     
     def start(self):
         """Start the remote-write background thread."""
@@ -242,37 +260,77 @@ class RemoteWriteService:
         if not metrics:
             logger.debug("No metrics to push")
             return
-            
+
+        # Diagnostics: log what is about to be pushed (no credentials)
+        family_names = sorted({m["name"] for m in metrics})
+        sample_names = sorted({m["name"] for m in metrics})
+        logger.info(
+            "Remote-write diagnostics pid=%s registry=%s families=%d samples=%d "
+            "families=%s sample_names=%s",
+            os.getpid(),
+            id(REGISTRY),
+            len(family_names),
+            len(metrics),
+            family_names,
+            sample_names,
+        )
+
         # Convert to Prometheus remote-write protobuf format
         payload = self._build_remote_write_payload(metrics)
-        
+
         # Push with retries
         for attempt in range(self.config.max_retries):
             try:
                 self._do_push(payload)
                 self._push_count += 1
                 self._last_push_time = time.time()
+                self._last_push_timestamp = datetime.now(timezone.utc).isoformat()
                 self._last_error = None
-                logger.info(f"Remote-write push successful: {len(payload)} bytes compressed, {self._push_count} total pushes")
+                logger.info(
+                    "Remote-write push successful pid=%s registry=%s samples=%d "
+                    "bytes_compressed=%d total_pushes=%d last_push=%s",
+                    os.getpid(),
+                    id(REGISTRY),
+                    len(metrics),
+                    len(payload),
+                    self._push_count,
+                    self._last_push_timestamp,
+                )
                 return
             except Exception as e:
                 error_str = str(e)
                 # Check if it's a permanent 4xx error (not 429)
                 if "permanent error" in error_str or ("HTTP 4" in error_str and "429" not in error_str):
-                    logger.error(f"Remote-write permanent error, not retrying: {e}")
+                    logger.error("Remote-write permanent error pid=%s registry=%s: %s", os.getpid(), id(REGISTRY), e)
+                    self._error_count += 1
+                    self._last_error = str(e)
                     raise
+                self._error_count += 1
+                self._last_error = str(e)
                 if attempt == self.config.max_retries - 1:
+                    logger.error(
+                        "Remote-write push failed pid=%s registry=%s after %d attempts: %s",
+                        os.getpid(), id(REGISTRY), self.config.max_retries, e,
+                    )
                     raise
                 logger.warning(f"Remote-write attempt {attempt + 1} failed: {e}, retrying...")
                 time.sleep(self.config.retry_backoff_seconds * (attempt + 1))
+
     
     def _collect_metrics(self) -> List[Dict]:
-        """Collect metrics from the local Prometheus registry."""
+        """Collect metrics from the local Prometheus registry.
+
+        Every sample's actual name, labels, value and timestamp are preserved.
+        Counter suffixes (_total), histogram buckets (_bucket/_sum/_count/_created)
+        and gauge names are kept intact by using sample.name (never metric.name).
+        """
         metrics = []
         job_label = self.config.job_label
-        
+        family_names = []
+        sample_names = []
+
         for metric in REGISTRY.collect():
-            # Only collect our metrics (filter by job label if present)
+            family_names.append(metric.name)
             for sample in metric.samples:
                 labels = dict(sample.labels)
                 # Ensure job label is present
@@ -281,16 +339,28 @@ class RemoteWriteService:
                 elif labels["job"] != job_label:
                     # Skip metrics from other jobs
                     continue
-                
+
+                # Preserve the sample's actual name (e.g. ..._total, ..._bucket,
+                # ..._sum, ..._count) rather than the metric family base name.
+                sample_names.append(sample.name)
+                ts_ms = int(sample.timestamp * 1000) if sample.timestamp is not None else int(time.time() * 1000)
+
                 metrics.append({
-                    "name": metric.name,
+                    "name": sample.name,
                     "type": metric.type,
                     "help": metric.documentation,
                     "labels": labels,
                     "value": sample.value,
-                    "timestamp_ms": int(time.time() * 1000),
+                    "timestamp_ms": ts_ms,
                 })
-        
+
+        logger.debug(
+            "Collected %d metric families, %d samples from registry %s (pid=%s)",
+            len(family_names),
+            len(metrics),
+            id(REGISTRY),
+            os.getpid(),
+        )
         return metrics
     
     def _build_remote_write_payload(self, metrics: List[Dict]) -> bytes:

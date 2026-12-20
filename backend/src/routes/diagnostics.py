@@ -178,7 +178,7 @@ def _check_ai():
             try:
                 from orchestration.ai.providers.groq import GroqProvider
                 api_key = current_app.config.get("GROQ_API_KEY", "")
-                model = current_app.config.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+                model = current_app.config.get("GROQ_MODEL", "llama-3.1-8b-instant")
                 groq = GroqProvider(api_key=api_key, model=model, timeout=10)
                 result = groq.analyze("Respond with exactly: HEALTHY")
                 if result and "HEALTHY" in str(result).upper():

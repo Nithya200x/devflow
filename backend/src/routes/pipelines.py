@@ -4,6 +4,7 @@ from models import User, ConnectedProject
 from services.github_auth import PATGitHubAuth
 from services.github_actions_service import GitHubActionsService
 from utils.encryption import decrypt_token
+from utils.metrics import record_pipeline_execution
 import logging
 
 logger = logging.getLogger(__name__)
@@ -34,12 +35,18 @@ def get_workflow_runs(project_id):
     svc, project = result
     try:
         runs = svc.get_workflow_runs(project.github_owner, project.github_repo)
+        pipeline = f"{project.github_owner}/{project.github_repo}"
+        status = "success" if runs is not None else "error"
+        record_pipeline_execution(pipeline, status)
         return jsonify(runs), 200
     except PermissionError as e:
+        record_pipeline_execution(f"{project.github_owner}/{project.github_repo}", "error")
         return jsonify({"msg": str(e)}), 401
     except FileNotFoundError:
+        record_pipeline_execution(f"{project.github_owner}/{project.github_repo}", "not_found")
         return jsonify({"msg": "Repository not found on GitHub", "runs": []}), 200
     except Exception as e:
+        record_pipeline_execution(f"{project.github_owner}/{project.github_repo}", "error")
         logger.error(f"Failed to fetch workflow runs: {e}")
         return jsonify({"msg": "Failed to fetch workflow runs", "runs": []}), 200
 

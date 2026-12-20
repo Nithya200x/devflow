@@ -1,10 +1,12 @@
 import json
+import time
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from schemas.validators import DeploymentCreateSchema, load_or_errors
 from services.deployment_service import DeploymentService, DeploymentServiceError
 from models import ConnectedProject
 from utils.rbac import admin_required
+from utils.metrics import record_deployment
 
 deployments_bp = Blueprint('deployments', __name__)
 
@@ -46,6 +48,7 @@ def create_deployment():
     if not project:
         return jsonify({"msg": "Project not found"}), 404
 
+    start = time.monotonic()
     try:
         dep = DeploymentService.trigger_deployment(
             project_id=project.id,
@@ -56,10 +59,15 @@ def create_deployment():
             demo_mode=demo_mode,
             force_failure=force_failure,
         )
+        duration = time.monotonic() - start
+        status = dep.get("status", "success") if isinstance(dep, dict) else "success"
+        record_deployment(environment, status, duration)
         from services.repository_health_service import get_health_service
         get_health_service().invalidate(project_id)
         return jsonify(dep), 201
     except DeploymentServiceError as e:
+        duration = time.monotonic() - start
+        record_deployment(environment, "failed", duration)
         return jsonify({"msg": str(e)}), 502
 
 

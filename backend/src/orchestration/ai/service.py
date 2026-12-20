@@ -15,6 +15,7 @@ from orchestration.interfaces.ai_interface import AIAnalysisService
 from orchestration.models.event_store import AIAnalysisStore, AIAnalysisCache
 from utils.time import to_iso
 from orchestration.models.incident import OrchestrationIncident
+from utils.metrics import record_ai_analysis
 
 logger = logging.getLogger(__name__)
 
@@ -183,6 +184,9 @@ class AIService(AIAnalysisService):
 
     def analyze_incident(self, incident: OrchestrationIncident, evidence: List[Any]) -> Dict[str, Any]:
         provider = self._get_provider()
+        provider_name = provider.name() if provider else "heuristic"
+        model_name = provider.model_name() if provider else ENGINE_MODEL
+        start = time.monotonic()
 
         incident_dict = incident.to_dict() if hasattr(incident, "to_dict") else {"id": getattr(incident, "incident_id", ""), "summary": getattr(incident, "summary", str(incident))}
 
@@ -201,17 +205,24 @@ class AIService(AIAnalysisService):
             try:
                 prompt = build_incident_prompt(incident_dict, evidence_list, timeline_list, related_list)
                 result = provider.analyze(prompt, system_prompt=SYSTEM_PROMPT)
+                duration = time.monotonic() - start
                 if result and "error" not in result and result.get("summary"):
                     result.pop("__fallback", None)
                     self.last_result = result
+                    record_ai_analysis(provider_name, model_name, "success", duration)
                     return result
                 logger.warning("AI provider returned no useful result: %s", result)
+                record_ai_analysis(provider_name, model_name, "empty", duration)
             except Exception as e:
+                duration = time.monotonic() - start
                 logger.warning("AI provider failed (%s) — falling back to heuristic analysis", e, exc_info=True)
+                record_ai_analysis(provider_name, model_name, "error", duration)
 
         logger.info("Using heuristic analysis engine for incident %s", incident_dict.get("incident_id", ""))
+        duration = time.monotonic() - start
         fallback = HeuristicAnalyzer().analyze(incident, evidence_list, timeline_list, related_list)
         self.last_result = fallback
+        record_ai_analysis("heuristic", ENGINE_MODEL, "success", duration)
         return fallback
 
     def summarize_logs(self, logs: List[str]) -> str:

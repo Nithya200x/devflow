@@ -172,9 +172,11 @@ def create_app(testing=False):
     def shutdown_session(exception=None):
         db.session.remove()
 
-    # Register cleanup for remote-write service
+    # Register cleanup for remote-write service and heartbeat
     import atexit
+    from utils.metrics import stop_heartbeat
     atexit.register(stop_remote_write)
+    atexit.register(stop_heartbeat)
 
     with app.app_context():
         try:
@@ -203,6 +205,12 @@ def create_app(testing=False):
                     )
                     db.session.commit()
                     logger.info("Applied missing column: incident.analysis_json")
+                if "ai_analysis_id" not in cols:
+                    db.session.execute(
+                        db.text("ALTER TABLE incident ADD COLUMN ai_analysis_id INTEGER")
+                    )
+                    db.session.commit()
+                    logger.info("Applied missing column: incident.ai_analysis_id")
             if "deployment" in inspector.get_table_names():
                 cols = [c["name"] for c in inspector.get_columns("deployment")]
                 for col, coltype in [
@@ -377,7 +385,22 @@ def create_app(testing=False):
     return app
 
 if __name__ == "__main__":
+    import signal
+    import sys
+    from services.remote_write_service import stop_remote_write
+    from utils.metrics import stop_heartbeat
+
     app = create_app()
+
+    def _handle_shutdown(signum, frame):
+        logger.info("Received signal %s; stopping metrics services", signum)
+        stop_remote_write()
+        stop_heartbeat()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _handle_shutdown)
+    signal.signal(signal.SIGINT, _handle_shutdown)
+
     app.run(
         host="0.0.0.0",
         port=Config.PORT,
