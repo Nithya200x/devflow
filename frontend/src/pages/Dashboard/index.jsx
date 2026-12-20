@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { memo } from 'react';
 import {
-  FiBox, FiServer, FiAlertTriangle, FiCpu, FiGithub, FiActivity,
+  FiBox, FiServer, FiDatabase, FiAlertTriangle, FiCpu, FiGithub, FiActivity,
   FiGitBranch, FiBarChart2, FiShield, FiLayers
 } from 'react-icons/fi';
 import { useAuth } from '../../hooks/useAuth';
@@ -22,8 +22,11 @@ import * as diagnosticsService from '../../services/diagnosticsService';
 import * as orchestrationService from '../../services/orchestrationService';
 import { listHealthScores } from '../../services/repositoryHealthService';
 import HealthScore from '../../components/Common/HealthScore';
+import { buildServiceHealth, HEALTHY_STATUSES } from '../../utils/healthAggregation';
 
 const HEALTH_SERVICES = [
+  { key: 'backend', label: 'Backend API', icon: FiServer },
+  { key: 'database', label: 'Database', icon: FiDatabase },
   { key: 'github', label: 'GitHub', icon: FiGithub },
   { key: 'docker', label: 'Docker', icon: FiBox },
   { key: 'kubernetes', label: 'Kubernetes', icon: FiServer },
@@ -95,14 +98,6 @@ const RepoListItem = memo(({ p, onClick }) => (
 ));
 RepoListItem.displayName = 'RepoListItem';
 
-const HEALTHY_STATUSES = new Set(['healthy', 'connected', 'configured', 'available', 'ok', 'up', 'operational']);
-
-const normalizeHealth = (value) => {
-  if (!value) return 'not_configured';
-  const v = String(value).toLowerCase();
-  return HEALTHY_STATUSES.has(v) ? 'healthy' : v;
-};
-
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -149,15 +144,16 @@ export default function Dashboard() {
 
       setHealthScores(Array.isArray(hsData?.scores) ? hsData.scores : []);
 
-      setServiceHealth({
-        github: ghHealth?.connected ? 'healthy' : 'not_configured',
-        docker: normalizeHealth(dockerHealth?.status),
-        kubernetes: normalizeHealth(k8sHealth?.status),
-        prometheus: normalizeHealth(promHealth?.status),
-        grafana: normalizeHealth(grafanaHealth?.status),
-        alertmanager: normalizeHealth(amHealth?.status),
-        groq: normalizeHealth(aiResult?.status),
-      });
+      setServiceHealth(buildServiceHealth({
+        ghHealth,
+        dockerHealth,
+        k8sHealth,
+        promHealth,
+        grafanaHealth,
+        amHealth,
+        aiResult,
+        diagResult,
+      }));
 
       setError(null);
     } catch (err) {
@@ -204,7 +200,7 @@ export default function Dashboard() {
           icon={FiServer}
           color="green"
           title="Healthy Services"
-          value={`${healthyCount}/${Object.keys(serviceHealth).length || 7}`}
+          value={`${healthyCount}/${Object.keys(serviceHealth).length || 9}`}
           trend="Live health check"
           trendType="up"
           onClick={() => navigate('/monitoring')}
