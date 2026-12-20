@@ -190,7 +190,9 @@ class RemoteWriteService:
         # Guard against overlapping push cycles; only one push in flight at a time.
         self._push_lock = threading.Lock()
         self._next_push_time = 0
-        
+        # Track last collected sample names for production diagnostics
+        self._last_collected_sample_names: list = []
+
     def _load_from_env(self) -> Optional[RemoteWriteConfig]:
         """Load configuration from environment variables.
         
@@ -258,6 +260,7 @@ class RemoteWriteService:
             "max_backoff_seconds": self.config.max_backoff_seconds if self.config else None,
             "pid": os.getpid(),
             "registry": id(REGISTRY),
+            "last_collected_sample_names": sorted(self._last_collected_sample_names),
         }
     
     def start(self):
@@ -349,6 +352,7 @@ class RemoteWriteService:
         # Diagnostics: log what is about to be pushed (no credentials)
         family_names = sorted({m["name"] for m in metrics})
         sample_names = sorted({m["name"] for m in metrics})
+        self._last_collected_sample_names = sample_names
         logger.info(
             "Remote-write diagnostics pid=%s registry=%s families=%d samples=%d "
             "families=%s sample_names=%s",
