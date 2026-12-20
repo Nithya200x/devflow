@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { FiTrendingUp, FiBarChart2, FiPieChart, FiActivity, FiCpu, FiHardDrive, FiAlertTriangle, FiExternalLink, FiDatabase } from 'react-icons/fi';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import * as analyticsService from '../../services/analyticsService';
@@ -15,13 +15,6 @@ export default function AnalyticsDashboard() {
   const [metricsLoading, setMetricsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [days, setDays] = useState(7);
-  const [metricsStartTime] = useState(() => Date.now());
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, []);
 
   const fetchData = useCallback(async () => {
     try {
@@ -52,10 +45,7 @@ export default function AnalyticsDashboard() {
   // Poll metrics every 10s
   usePolling(fetchMetrics, 10000, true);
 
-  const isCollectingMetrics = useMemo(() => {
-    if (metricsStartTime === null) return true;
-    return metricsLoading || (now - metricsStartTime < 30000 && (!metrics || metrics.requestsPerSecond === 0));
-  }, [metricsLoading, now, metrics, metricsStartTime]);
+  const isCollectingMetrics = metricsLoading;
 
   if (loading) return <LoadingSpinner />;
   if (error) return <NetworkError error={error} onRetry={fetchData} />;

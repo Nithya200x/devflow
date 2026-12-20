@@ -17,10 +17,10 @@ const METRIC_TABS = [
   { key: 'cpu', label: 'CPU', icon: FiCpu, promql: 'rate(process_cpu_seconds_total[5m]) * 100', unit: '%' },
   { key: 'memory', label: 'Memory', icon: FiActivity, promql: 'process_resident_memory_bytes / 1024 / 1024', unit: 'MB' },
   { key: 'disk', label: 'Disk', icon: FiHardDrive, promql: 'node_filesystem_avail_bytes / 1024 / 1024 / 1024', unit: 'GB' },
-  { key: 'network', label: 'Network', icon: FiLayers, promql: 'rate(http_requests_total[5m])', unit: 'req/s' },
+  { key: 'network', label: 'Network', icon: FiLayers, promql: 'rate(devflow_http_requests_total[5m])', unit: 'req/s' },
   { key: 'deployment', label: 'Deployments', icon: FiServer, promql: 'kube_deployment_status_replicas_available', unit: 'replicas' },
-  { key: 'error', label: 'Error Rate', icon: FiAlertTriangle, promql: 'rate(http_requests_total{status=~"5.."}[5m])', unit: 'err/s' },
-  { key: 'latency', label: 'Latency', icon: FiBarChart2, promql: 'histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m]))', unit: 's' },
+  { key: 'error', label: 'Error Rate', icon: FiAlertTriangle, promql: 'rate(devflow_http_errors_total[5m])', unit: 'err/s' },
+  { key: 'latency', label: 'Latency', icon: FiBarChart2, promql: 'histogram_quantile(0.95, rate(devflow_http_request_duration_seconds_bucket[5m]))', unit: 's' },
 ];
 
 const TIME_RANGES = [
