@@ -207,8 +207,6 @@ def register_metrics(app):
     def metrics():
         return generate_latest(PROMETHEUS_REGISTRY), 200, {"Content-Type": CONTENT_TYPE_LATEST}
 
-    start_heartbeat()
-
     logger.info(
         "Prometheus instrumentation registered (pid=%s, registry=%s, job=%s)",
         os.getpid(),

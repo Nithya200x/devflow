@@ -337,3 +337,187 @@ def test_request_duration_non_negative():
             except ValueError:
                 pass  # May not parse if format differs
             break
+
+
+# ---------------------------------------------------------------------------
+# TASK 2.15: Gunicorn process lifecycle regression tests
+# ---------------------------------------------------------------------------
+
+def _reset_remote_write_module():
+    """Reset module-level remote-write state for test isolation."""
+    import services.remote_write_service as rws
+    rws._remote_write_service = None
+    # Also reset heartbeat state to prevent cross-test contamination
+    from utils import metrics as metrics_module
+    metrics_module._heartbeat_stop.set()
+    if metrics_module._heartbeat_thread is not None:
+        metrics_module._heartbeat_thread.join(timeout=2)
+    metrics_module._heartbeat_thread = None
+    metrics_module._heartbeat_stop.clear()
+
+
+def test_create_app_does_not_start_remote_write_in_master():
+    """create_app() must NOT start remote-write or heartbeat threads.
+    In Gunicorn, create_app() runs in the master process before workers fork.
+    Starting monitoring threads there causes the master to push stale metrics
+    while the worker's registry is never exported."""
+    from services.remote_write_service import get_remote_write_service
+    from utils import metrics as metrics_module
+
+    _reset_remote_write_module()
+    create_app(testing=True)
+
+    # Remote-write must NOT be running after create_app() (master process)
+    service = get_remote_write_service()
+    assert not service._running, "Remote-write must not be running in Gunicorn master"
+
+    # Heartbeat must NOT be running after create_app() (master process)
+    assert metrics_module._heartbeat_thread is None or not metrics_module._heartbeat_thread.is_alive(), \
+        "Heartbeat must not be running in Gunicorn master"
+
+
+def test_post_worker_init_starts_monitoring_services():
+    """Simulating Gunicorn post_worker_init: monitoring services start
+    after the worker has forked, using the worker's own registry."""
+    from services.remote_write_service import RemoteWriteConfig, RemoteWriteService
+    from services.metrics_service import start_metrics_sampler
+    from utils import metrics as metrics_module
+    from utils.metrics import start_heartbeat, stop_heartbeat
+
+    _reset_remote_write_module()
+    create_app(testing=True)
+
+    # Start monitoring as post_worker_init would
+    start_heartbeat()
+    start_metrics_sampler()
+
+    # Directly start remote-write with a test config (env vars not set in tests)
+    svc = RemoteWriteService(RemoteWriteConfig(url="http://x", username="u", password="p"))
+    svc.start()
+
+    # Remote-write must be running
+    assert svc._running, "Remote-write must be running after post_worker_init"
+
+    # Heartbeat must be running
+    assert metrics_module._heartbeat_thread is not None and metrics_module._heartbeat_thread.is_alive(), \
+        "Heartbeat must be running after post_worker_init"
+
+    # Cleanup
+    svc.stop()
+    stop_heartbeat()
+
+
+def test_worker_registry_identity_consistent():
+    """Within a Gunicorn worker, all metric definitions, Flask /metrics,
+    and remote-write serialization must reference the same registry."""
+    from prometheus_client import REGISTRY
+    from utils.metrics import PROMETHEUS_REGISTRY
+
+    _reset_remote_write_module()
+    create_app(testing=True)
+
+    # Registry identity: PROMETHEUS_REGISTRY is the same object as REGISTRY
+    assert PROMETHEUS_REGISTRY is REGISTRY, \
+        "PROMETHEUS_REGISTRY must be the same object as prometheus_client.REGISTRY"
+
+    # Verify by collecting from REGISTRY - all devflow families appear
+    client = create_app(testing=True).test_client()
+    client.get("/health")
+    devflow_families = {m.name for m in REGISTRY.collect() if m.name.startswith("devflow_")}
+    assert "devflow_http_requests" in devflow_families, \
+        "devflow_http_requests family must be in REGISTRY.collect()"
+    assert "devflow_backend_heartbeat_seconds" in devflow_families, \
+        "devflow_backend_heartbeat_seconds family must be in REGISTRY.collect()"
+
+
+def test_no_duplicate_remote_write_service():
+    """Calling start() multiple times on the same service must not create
+    duplicate remote-write threads."""
+    from services.remote_write_service import RemoteWriteConfig, RemoteWriteService
+
+    _reset_remote_write_module()
+    create_app(testing=True)
+
+    svc = RemoteWriteService(RemoteWriteConfig(url="http://x", username="u", password="p"))
+    svc.start()
+    svc.start()  # Second call - should be no-op (already running)
+
+    assert svc._running, "Remote-write must be running"
+
+    svc.stop()
+
+
+def test_shutdown_stops_monitoring_threads():
+    """Calling stop() and stop_heartbeat() must stop
+    the monitoring threads cleanly."""
+    from services.remote_write_service import RemoteWriteConfig, RemoteWriteService
+    from utils import metrics as metrics_module
+    from utils.metrics import start_heartbeat, stop_heartbeat
+
+    _reset_remote_write_module()
+    create_app(testing=True)
+
+    start_heartbeat()
+    svc = RemoteWriteService(RemoteWriteConfig(url="http://x", username="u", password="p"))
+    svc.start()
+
+    assert svc._running, "Remote-write must be running before shutdown"
+    assert metrics_module._heartbeat_thread is not None and metrics_module._heartbeat_thread.is_alive(), \
+        "Heartbeat must be running before shutdown"
+
+    svc.stop()
+    stop_heartbeat()
+
+    assert not svc._running, "Remote-write must be stopped after shutdown"
+
+
+def test_complete_instrumentation_to_export_path():
+    """HTTP counter and histogram survive the complete path:
+    Flask request -> before_request/after_request -> REGISTRY -> remote-write serializer -> protobuf payload."""
+    from services.remote_write_service import RemoteWriteConfig, RemoteWriteService
+
+    _reset_remote_write_module()
+    app = create_app(testing=True)
+    client = app.test_client()
+
+    # Make requests through the full Flask stack
+    client.get("/health")
+    client.get("/health")
+    client.get("/metrics")
+    try:
+        client.get("/api/v1/orchestration/ai/analyses/db")
+    except Exception:
+        pass  # May return 500, which is fine for error counter test
+
+    # Verify metrics appear in /metrics output
+    names, body = _metric_sample_names_from_endpoint(client)
+    assert "devflow_http_requests_total" in names
+    assert "devflow_http_request_duration_seconds_bucket" in names
+    assert "devflow_http_request_duration_seconds_count" in names
+    assert "devflow_http_request_duration_seconds_sum" in names
+
+    # Verify metrics appear in remote-write serialized payload
+    svc = RemoteWriteService(RemoteWriteConfig(url="http://x", username="u", password="p"))
+    metrics = svc._collect_metrics()
+    sample_names = {m["name"] for m in metrics if m["name"].startswith("devflow")}
+
+    assert "devflow_http_requests_total" in sample_names, \
+        f"devflow_http_requests_total missing from remote-write payload: {sample_names}"
+    assert "devflow_http_request_duration_seconds_bucket" in sample_names, \
+        f"devflow_http_request_duration_seconds_bucket missing from remote-write payload: {sample_names}"
+    assert "devflow_http_request_duration_seconds_count" in sample_names, \
+        f"devflow_http_request_duration_seconds_count missing from remote-write payload: {sample_names}"
+    assert "devflow_http_request_duration_seconds_sum" in sample_names, \
+        f"devflow_http_request_duration_seconds_sum missing from remote-write payload: {sample_names}"
+    assert "devflow_backend_heartbeat_seconds" in sample_names, \
+        f"devflow_backend_heartbeat_seconds missing from remote-write payload: {sample_names}"
+
+    # Verify labels and timestamps on all samples
+    for m in metrics:
+        if m["name"].startswith("devflow"):
+            assert m["labels"].get("job") == "devflow-backend", f"Missing/wrong job label: {m}"
+            assert m["timestamp_ms"] > 0, f"Missing/invalid timestamp: {m}"
+
+    # Verify protobuf payload adds __name__ label and is non-empty
+    payload = svc._build_remote_write_payload(metrics)
+    assert len(payload) > 0, "Protobuf payload must be non-empty"

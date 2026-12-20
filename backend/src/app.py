@@ -123,10 +123,6 @@ def create_app(testing=False):
     jwt.init_app(app)
 
     register_metrics(app)
-    from services.metrics_service import start_metrics_sampler
-    from services.remote_write_service import start_remote_write, stop_remote_write
-    start_metrics_sampler()
-    start_remote_write()
 
     @app.before_request
     def set_request_id():
@@ -171,12 +167,6 @@ def create_app(testing=False):
     @app.teardown_appcontext
     def shutdown_session(exception=None):
         db.session.remove()
-
-    # Register cleanup for remote-write service and heartbeat
-    import atexit
-    from utils.metrics import stop_heartbeat
-    atexit.register(stop_remote_write)
-    atexit.register(stop_heartbeat)
 
     with app.app_context():
         try:
@@ -387,10 +377,16 @@ def create_app(testing=False):
 if __name__ == "__main__":
     import signal
     import sys
-    from services.remote_write_service import stop_remote_write
-    from utils.metrics import stop_heartbeat
+    from services.metrics_service import start_metrics_sampler
+    from services.remote_write_service import start_remote_write, stop_remote_write
+    from utils.metrics import start_heartbeat, stop_heartbeat
 
     app = create_app()
+
+    # Start monitoring services for development mode (outside Gunicorn).
+    start_heartbeat()
+    start_metrics_sampler()
+    start_remote_write()
 
     def _handle_shutdown(signum, frame):
         logger.info("Received signal %s; stopping metrics services", signum)
