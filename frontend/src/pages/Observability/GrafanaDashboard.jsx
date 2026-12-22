@@ -1,21 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  FiActivity, FiAlertTriangle, FiBarChart2, FiLayers, FiShield, FiTrendingUp, FiZap,
+  FiActivity, FiAlertTriangle, FiBarChart2, FiLayers, FiTrendingUp, FiZap,
 } from 'react-icons/fi';
 import * as prometheusService from '../../services/prometheusService';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
 import { EmptyState } from '../../components/Common/EmptyState';
 
 const PANELS = [
-  {
-    key: 'backend_status',
-    label: 'Backend Status',
-    icon: FiShield,
-    promql: 'max((time() - devflow_backend_heartbeat_seconds) < bool 90)',
-    unit: '',
-    format: (v) => (v >= 1 ? 'Healthy' : 'Unhealthy'),
-    color: (v) => (v >= 1 ? '#22c55e' : '#ef4444'),
-  },
   {
     key: 'api_requests',
     label: 'API Requests',
@@ -158,7 +149,7 @@ export function GrafanaDashboard({ refreshInterval = 30000 }) {
         )}
       </div>
 
-      <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '1rem' }}>
+      <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
         {PANELS.map((panel) => {
           const val = values[panel.key];
           const hasData = val !== null && val !== undefined;

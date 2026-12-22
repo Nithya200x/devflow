@@ -52,6 +52,7 @@ def list_health_scores():
                 "trend": result["trend"],
                 "color": result["color"],
                 "label": result["label"],
+                "has_evidence": result["has_evidence"],
                 "breakdown": result["breakdown"],
                 "calculated_at": result["calculated_at"],
             })
@@ -64,6 +65,7 @@ def list_health_scores():
                 "trend": "stable",
                 "color": "#6b7280",
                 "label": "Unknown",
+                "has_evidence": False,
                 "breakdown": {},
                 "calculated_at": None,
             })

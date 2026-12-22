@@ -229,6 +229,47 @@ def list_connected():
     } for r in repos]), 200
 
 
+# ── Sync / Cleanup ────────────────────────────────────────────────
+
+@github_bp.route('/repositories/sync', methods=['POST'])
+@jwt_required()
+def sync_repositories():
+    """Sync ConnectedProject with GitRepository - remove orphaned projects and ensure consistency."""
+    username = get_jwt_identity()
+    
+    # Get all GitRepository entries for this user
+    git_repos = GitRepository.query.filter_by(connected_by=username).all()
+    git_repo_ids = {r.repo_id for r in git_repos}
+    
+    # Get all ConnectedProject entries for this user
+    projects = ConnectedProject.query.filter_by(connected_by=username).all()
+    
+    removed_count = 0
+    for project in projects:
+        if project.github_repo_id not in git_repo_ids:
+            # This project is orphaned - no corresponding GitRepository
+            db.session.delete(project)
+            removed_count += 1
+            logger.info(f"Removed orphaned ConnectedProject: {project.full_name} (id={project.id}) for user {username}")
+    
+    if removed_count > 0:
+        db.session.commit()
+        # Invalidate health score cache for all affected projects
+        try:
+            from services.repository_health_service import get_health_service
+            hs = get_health_service()
+            hs.invalidate()
+        except Exception as e:
+            logger.warning(f"Failed to invalidate health cache after sync: {e}")
+    
+    return jsonify({
+        "msg": "Sync completed",
+        "removed_orphaned_projects": removed_count,
+        "connected_repos_count": len(git_repos),
+        "connected_projects_count": len(projects) - removed_count,
+    }), 200
+
+
 @github_bp.route('/repositories', methods=['POST'])
 @jwt_required()
 def connect_repo():
@@ -313,6 +354,14 @@ def connect_repo():
 
     db.session.commit()
     logger.info(f"User {username} connected repository {repo.full_name} with project mapping")
+
+    # Invalidate health score cache for the new project
+    try:
+        from services.repository_health_service import get_health_service
+        hs = get_health_service()
+        hs.invalidate(project.id)
+    except Exception as e:
+        logger.warning(f"Failed to invalidate health cache for project {project.id}: {e}")
 
     # Auto-discover matching infrastructure
     try:
@@ -432,6 +481,17 @@ def disconnect_repo(repo_id):
         db.session.delete(connected_project)
     db.session.commit()
     logger.info(f"User {username} disconnected repository {repo.full_name}")
+    remaining = GitRepository.query.filter_by(connected_by=username).all()
+    
+    # Invalidate health score cache for the disconnected project
+    try:
+        from services.repository_health_service import get_health_service
+        hs = get_health_service()
+        if connected_project:
+            hs.invalidate(connected_project.id)
+    except Exception as e:
+        logger.warning(f"Failed to invalidate health cache for project {connected_project.id if connected_project else 'unknown'}: {e}")
+    
     remaining = GitRepository.query.filter_by(connected_by=username).all()
     return jsonify({
         "msg": "Repository disconnected",

@@ -105,8 +105,11 @@ class RepositoryHealthService:
 
         colors = self._score_color(score)
 
+        # Determine if we have sufficient data for a meaningful score
+        has_evidence = self._has_sufficient_evidence(overview)
+        
         result = {
-            "score": score,
+            "score": score if has_evidence else None,
             "max_score": max_possible,
             "breakdown": breakdown,
             "weights": self.WEIGHTS,
@@ -114,7 +117,8 @@ class RepositoryHealthService:
             "trend": trend,
             "color": colors["hex"],
             "css_color": colors["css"],
-            "label": colors["label"],
+            "label": colors["label"] if has_evidence else "Insufficient Data",
+            "has_evidence": has_evidence,
             "calculated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         }
 
@@ -135,6 +139,49 @@ class RepositoryHealthService:
             return {"hex": "#f59e0b", "css": "var(--warning-color)", "label": "Needs Attention"}
         else:
             return {"hex": "#ef4444", "css": "var(--danger-color)", "label": "Critical"}
+
+    @staticmethod
+    def _has_sufficient_evidence(overview: Dict[str, Any]) -> bool:
+        """Check if there's enough monitoring data to calculate a meaningful health score."""
+        gh = overview.get("github", {})
+        cicd = overview.get("cicd", {})
+        deployment = overview.get("deployment", {})
+        docker = overview.get("docker", {})
+        k8s = overview.get("kubernetes", {})
+
+        # Count meaningful data signals
+        signals = 0
+        
+        # GitHub signals
+        if gh.get("service_status") == "connected":
+            signals += 1
+        if gh.get("latest_commit_sha"):
+            signals += 1
+        if gh.get("branch_count", 0) > 0:
+            signals += 1
+            
+        # CI/CD signals
+        if cicd.get("workflows"):
+            signals += 1
+        if cicd.get("recent_runs"):
+            signals += 1
+            
+        # Deployment signals
+        if deployment.get("last_deployment_successful") is not None:
+            signals += 1
+        if deployment.get("deployment_frequency", 0) > 0:
+            signals += 1
+            
+        # Infrastructure signals
+        if docker.get("service_status") == "connected":
+            signals += 1
+        if k8s.get("service_status") == "connected":
+            signals += 1
+        if overview.get("prometheus", {}).get("service_status") == "connected":
+            signals += 1
+            
+        # At least 2 signals needed for a meaningful score
+        return signals >= 2
 
     @staticmethod
     def _score_github(overview: Dict[str, Any]) -> int:

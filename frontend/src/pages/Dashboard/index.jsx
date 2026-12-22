@@ -246,21 +246,30 @@ export default function Dashboard() {
                 <h3>Repository Health Scores</h3>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                {healthScores.slice(0, 4).map(s => (
-                  <div key={s.project_id} className="card-hover"
-                    onClick={() => navigate(`/repositories/${s.project_id}`)}
-                    style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)', background: 'rgba(255,255,255,0.02)' }}>
+                {healthScores.slice(0, 4).map(s => {
+                  const hasEvidence = s.has_evidence !== false;
+                  const displayScore = hasEvidence && s.score !== null ? s.score : '—';
+                  const displayLabel = hasEvidence ? s.label : 'Insufficient Data';
+                  const displayColor = hasEvidence ? s.color : '#6b7280';
+                  const displayTrend = hasEvidence ? s.trend : 'unknown';
+                  const trendBadge = hasEvidence ? s.trend : 'unknown';
+                  const trendColor = trendBadge === 'improving' ? 'success' : trendBadge === 'degrading' ? 'danger' : trendBadge === 'unknown' ? 'neutral' : 'neutral';
+                  
+                  return (
+                    <div key={s.project_id} className="card-hover"
+                      onClick={() => navigate(`/repositories/${s.project_id}`)}
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)', background: 'rgba(255,255,255,0.02)' }}>
                     <HealthScore
-                      score={s.score} trend={s.trend} color={s.color}
-                      label={s.label} size="sm"
+                      score={displayScore} trend={displayTrend} color={displayColor}
+                      label={displayLabel} size="sm"
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="text-truncate" style={{ fontWeight: 600, fontSize: '0.85rem' }}>{s.project_name}</div>
                       <div className="text-truncate" style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>{s.full_name}</div>
                     </div>
-                    <span className={`badge ${s.trend === 'improving' ? 'success' : s.trend === 'degrading' ? 'danger' : 'neutral'}`} style={{ fontSize: '0.6rem' }}>{s.trend}</span>
+                    <span className={`badge ${trendColor}`} style={{ fontSize: '0.6rem' }}>{trendBadge}</span>
                   </div>
-                ))}
+                )})}
               </div>
             </div>
           )}

@@ -38,3 +38,9 @@ export const sendTestNotification = (payload = {}) =>
 
 export const getNotificationLogs = (limit = 50) =>
   api.get('/orchestration/notifications/logs', { params: { limit } }).then(r => r.data);
+
+export const analyzeRepository = (projectId) =>
+  api.post(`/orchestration/ai/analyze-repository/${projectId}`).then(r => r.data);
+
+export const getRepositoryAnalysis = (projectId) =>
+  api.get(`/orchestration/ai/analyze-repository/${projectId}`).then(r => r.data);

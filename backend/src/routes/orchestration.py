@@ -1,7 +1,9 @@
 import inspect
+import json
+import logging
 
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import jwt_required, get_jwt_identity
 from extensions import retry_on_db_disconnect
 from orchestration.models.event_store import AIAnalysisStore
 from schemas.validators import (
@@ -38,6 +40,8 @@ from orchestration.events.event_types import (
 )
 
 orchestration_bp = Blueprint("orchestration", __name__)
+
+logger = logging.getLogger(__name__)
 
 _service = get_orchestrator()
 
@@ -336,3 +340,80 @@ def list_notification_logs():
     limit = request.args.get("limit", 50, type=int)
     logs = get_delivery_logs(limit=limit)
     return jsonify({"logs": logs}), 200
+
+
+@orchestration_bp.route("/ai/analyze-repository/<int:project_id>", methods=["POST"])
+@jwt_required()
+def analyze_repository(project_id: int):
+    """Trigger AI-powered analysis of a connected managed repository.
+
+    Collects real evidence (workflow runs, failed deployments, incidents,
+    commits, PRs) and analyzes it using the configured Groq AI provider
+    with a heuristic fallback. Results are stored and can be retrieved
+    via GET /ai/analyze-repository/<project_id>.
+    """
+    username = get_jwt_identity()
+    from models import ConnectedProject
+    project = ConnectedProject.query.filter_by(id=project_id, connected_by=username).first()
+    if not project:
+        return jsonify({"msg": "Project not found"}), 404
+
+    try:
+        from orchestration.ai.repository_analyzer import analyze_and_store
+        output = analyze_and_store(
+            owner=project.github_owner,
+            repo=project.github_repo,
+            project_id=project.id,
+            username=username,
+        )
+        return jsonify({
+            "message": "Repository analysis complete",
+            "repository": f"{project.github_owner}/{project.github_repo}",
+            "project_id": project.id,
+            "problems": output.get("problems", []),
+            "summary": output.get("summary", ""),
+            "confidence": output.get("confidence", 0.0),
+            "analysis_timestamp": output.get("analysis_timestamp"),
+        }), 200
+    except Exception as e:
+        logger.error("Repository analysis failed for project %s: %s", project_id, e)
+        return jsonify({"msg": f"Failed to analyze repository: {str(e)}"}), 500
+
+
+@orchestration_bp.route("/ai/analyze-repository/<int:project_id>", methods=["GET"])
+@jwt_required()
+def get_repository_analysis(project_id: int):
+    """Get the latest repository AI analysis for a connected managed project."""
+    username = get_jwt_identity()
+    from models import ConnectedProject
+    project = ConnectedProject.query.filter_by(id=project_id, connected_by=username).first()
+    if not project:
+        return jsonify({"msg": "Project not found"}), 404
+
+    record = (
+        AIAnalysisStore.query
+        .filter_by(project_id=project_id)
+        .filter(AIAnalysisStore.incident_id.like(f"REPO-{project.github_owner}-{project.github_repo}-%"))
+        .order_by(AIAnalysisStore.analyzed_at.desc())
+        .first()
+    )
+    if not record:
+        return jsonify({"msg": "No repository analysis found. Trigger analysis first."}), 404
+
+    return jsonify({
+        "project_id": project_id,
+        "repository": f"{project.github_owner}/{project.github_repo}",
+        "incident_id": record.incident_id,
+        "summary": record.summary,
+        "root_cause": record.root_cause,
+        "confidence": record.confidence,
+        "severity": record.severity,
+        "problems": [],
+        "affected_components": json.loads(record.affected_components_json) if record.affected_components_json else [],
+        "possible_causes": json.loads(record.possible_causes_json) if record.possible_causes_json else [],
+        "suggested_fixes": json.loads(record.suggested_fixes_json) if record.suggested_fixes_json else [],
+        "provider": record.provider,
+        "model": record.model,
+        "prompt_version": record.prompt_version,
+        "analyzed_at": to_iso(record.analyzed_at) if record.analyzed_at else None,
+    }), 200

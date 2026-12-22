@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { FiSearch, FiCpu, FiAlertTriangle, FiLayers, FiRefreshCw, FiBarChart2, FiTarget, FiTool, FiTrendingUp, FiShield, FiClock, FiUser, FiList, FiEye } from 'react-icons/fi';
+import { FiSearch, FiCpu, FiAlertTriangle, FiLayers, FiRefreshCw, FiBarChart2, FiTarget, FiTool, FiTrendingUp, FiShield, FiClock, FiUser, FiList, FiEye, FiPlay, FiDatabase } from 'react-icons/fi';
 import * as orchestrationService from '../../services/orchestrationService';
+import * as githubService from '../../services/githubService';
 import { formatDate } from '../../utils/helpers';
 import { useToast } from '../../components/Notifications/toastContext';
 import { LoadingSpinner } from '../../components/Common/LoadingSpinner';
@@ -308,14 +309,23 @@ export default function AIAnalysis() {
   const [triggering, setTriggering] = useState(null);
   const activeTab = searchParams.get('tab') === 'critical' ? 'critical' : 'all';
 
+  // Repository analysis state
+  const [connectedRepos, setConnectedRepos] = useState([]);
+  const [selectedRepo, setSelectedRepo] = useState(null);
+  const [repoAnalysis, setRepoAnalysis] = useState(null);
+  const [repoAnalyzing, setRepoAnalyzing] = useState(null);
+  const [repoAnalysisError, setRepoAnalysisError] = useState(null);
+
   const fetchData = useCallback(async () => {
     try {
-      const [analysesData, incidentsData] = await Promise.all([
-        orchestrationService.listAnalyses(),
-        orchestrationService.getIncidents(),
+      const [analysesData, incidentsData, reposData] = await Promise.all([
+        orchestrationService.listAnalyses().catch(() => ({ analyses: [] })),
+        orchestrationService.getIncidents().catch(() => []),
+        githubService.getConnectedRepos().catch(() => []),
       ]);
       setAnalyses(analysesData.analyses || []);
-      setIncidents(incidentsData || []);
+      setIncidents(Array.isArray(incidentsData) ? incidentsData : []);
+      setConnectedRepos(Array.isArray(reposData) ? reposData : []);
       setError(null);
     } catch (err) {
       setError(err);
@@ -336,6 +346,23 @@ export default function AIAnalysis() {
       toast.error(e?.response?.data?.msg || 'Failed to trigger AI analysis');
     } finally {
       setTriggering(null);
+    }
+  };
+
+  const handleAnalyzeRepository = async (projectId) => {
+    setRepoAnalyzing(projectId);
+    setRepoAnalysisError(null);
+    setRepoAnalysis(null);
+    try {
+      const result = await orchestrationService.analyzeRepository(projectId);
+      setRepoAnalysis(result);
+      toast.success(`Repository analysis complete: ${result.summary || ''}`);
+    } catch (e) {
+      const msg = e?.response?.data?.msg || 'Failed to analyze repository';
+      setRepoAnalysisError(msg);
+      toast.error(msg);
+    } finally {
+      setRepoAnalyzing(null);
     }
   };
 
@@ -423,6 +450,145 @@ export default function AIAnalysis() {
           </div>
         </div>
       )}
+
+      {/* Repository Analysis Section */}
+      <div className="glass-panel" style={{ marginBottom: '2rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
+          <FiDatabase size={20} style={{ color: 'var(--accent-color)' }} />
+          <h3 style={{ margin: 0 }}>Repository AI Analysis</h3>
+        </div>
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+          Analyze a connected managed repository using real evidence: GitHub Actions workflow failures, failed
+          builds and deployments, workflow error logs, dependency and configuration issues, application errors
+          and incidents, and relevant repository metadata.
+        </p>
+
+        <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', marginBottom: '1rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', margin: 0 }}>Repository</label>
+            <select
+              value={selectedRepo ? String(selectedRepo) : ''}
+              onChange={e => setSelectedRepo(e.target.value ? parseInt(e.target.value, 10) : null)}
+              style={{ padding: '0.4rem 0.6rem', fontSize: '0.85rem', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', color: '#fff' }}
+            >
+              <option value="">Select a connected repository</option>
+              {connectedRepos.map(r => (
+                <option key={r.id} value={r.id}>
+                  {r.full_name || `${r.github_owner || r.owner}/${r.name}`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            className="btn btn-primary"
+            onClick={() => selectedRepo && handleAnalyzeRepository(selectedRepo)}
+            disabled={!selectedRepo || repoAnalyzing === selectedRepo || repoAnalyzing !== null}
+          >
+            {repoAnalyzing === selectedRepo ? (
+              <>
+                <span className="animate-spin" style={{ display: 'inline-block', width: 14, height: 14, border: '2px solid rgba(255,255,255,0.2)', borderTopColor: '#fff', borderRadius: '50%' }} /> Analyzing…
+              </>
+            ) : (
+              <>
+                <FiPlay size={14} /> Analyze Repository
+              </>
+            )}
+          </button>
+          {repoAnalyzing !== null && (
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              {repoAnalyzing === selectedRepo ? 'Analysis in progress…' : 'Ready'}
+            </span>
+          )}
+        </div>
+
+        {repoAnalysisError && (
+          <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: '6px', padding: '0.75rem', marginBottom: '1rem' }}>
+            <div style={{ color: '#ef4444', fontSize: '0.8rem', marginBottom: '0.5rem' }}><FiAlertTriangle size={14} style={{ marginRight: '0.4rem' }} /> Analysis error</div>
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', whiteSpace: 'pre-wrap' }}>{repoAnalysisError}</div>
+          </div>
+        )}
+
+        {repoAnalysis && (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{repoAnalysis.repository}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{repoAnalysis.summary}</div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Confidence</div>
+                <div style={{ fontSize: '1rem', fontWeight: 700 }}>{Math.round(repoAnalysis.confidence * 100)}%</div>
+              </div>
+            </div>
+
+            {repoAnalysis.problems && repoAnalysis.problems.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {repoAnalysis.problems.map((p, idx) => (
+                  <div key={idx} style={{ background: 'rgba(255,255,255,0.03)', borderRadius: '6px', padding: '1rem', border: '1px solid rgba(255,255,255,0.05)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+                      <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{p.problem_title}</div>
+                      <span className={`badge ${p.severity === 'critical' ? 'danger' : p.severity === 'high' ? 'warning' : p.severity === 'medium' ? 'neutral' : 'success'}`}>{p.severity}</span>
+                    </div>
+                    {p.error_message && (
+                      <div style={{ marginBottom: '0.5rem' }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>Error / Evidence</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', fontFamily: 'var(--mono-font)' }}>{p.error_message}</div>
+                      </div>
+                    )}
+                    {p.probable_root_cause && (
+                      <div style={{ marginBottom: '0.5rem' }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>Probable Root Cause</div>
+                        <div style={{ fontSize: '0.8rem', color: '#fff', whiteSpace: 'pre-wrap' }}>{p.probable_root_cause}</div>
+                      </div>
+                    )}
+                    {p.recommended_solution && (
+                      <div style={{ marginBottom: '0.5rem' }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>Recommended Solution</div>
+                        <div style={{ fontSize: '0.8rem', color: '#fff', whiteSpace: 'pre-wrap' }}>{p.recommended_solution}</div>
+                      </div>
+                    )}
+                    {p.remediation_steps && p.remediation_steps.length > 0 && (
+                      <div style={{ marginBottom: '0.5rem' }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>Remediation Steps</div>
+                        <ol style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.8rem', color: '#fff' }}>
+                          {p.remediation_steps.map((step, stepIdx) => (
+                            <li key={stepIdx} style={{ marginBottom: '0.25rem', whiteSpace: 'pre-wrap' }}>{step}</li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                    {(p.file_path || p.suggested_code_correction) && (
+                      <div style={{ marginBottom: '0.5rem' }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>File &amp; Code Correction</div>
+                        {p.file_path && (
+                          <div style={{ fontSize: '0.8rem', color: '#fff', fontFamily: 'var(--mono-font)', marginBottom: '0.25rem' }}>{p.file_path}</div>
+                        )}
+                        {p.suggested_code_correction && (
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', fontFamily: 'var(--mono-font)', background: 'rgba(0,0,0,0.3)', padding: '0.5rem', borderRadius: '4px' }}>{p.suggested_code_correction}</div>
+                        )}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: '1rem', fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                      <span>Timestamp: {p.analysis_timestamp || repoAnalysis.analysis_timestamp}</span>
+                      <span>Source: {p.analysis_source || repoAnalysis.analysis_source}</span>
+                      <span>Confidence: {Math.round(p.confidence * 100)}%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                <FiShield size={32} style={{ marginBottom: '0.5rem', color: 'var(--text-muted)' }} />
+                <div>No problems detected. {repoAnalysis.summary}</div>
+              </div>
+            )}
+
+            <div style={{ marginTop: '1rem', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+              Evidence sources: {JSON.stringify(repoAnalysis.evidence_sources || {})}
+            </div>
+          </>
+        )}
+      </div>
 
       {analyses.filter(a => a.suggested_fixes?.length > 0).length > 0 && (
         <div className="glass-panel">
